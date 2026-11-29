@@ -32,30 +32,57 @@ fail() {
     exit 1
 }
 
-# Buttonlayout Fix
-if [[ "$CM_BUTTONLAYOUT" == "nintendo" ]]; then
-    if [[ -f "${gamedir}/patches/sprites.xnb" ]]; then
-        cp "${gamedir}/patches/sprites.xnb" "${gamedir}/gamedata/Content/gfx/sprites.xnb"
-        log "Applied Nintendo-style button-color sprites.xnb before ASTC repack."
-    else
-        log "WARNING: CM_BUTTONLAYOUT=nintendo but patches/sprites.xnb not found — skipping."
+# Button layout: Nintendo-style button colours via binary diff (xdelta), applied before ASTC repack
+if [[ "$CM_BUTTONLAYOUT" == "nintendo" && ! -f "${gamedir}/gamedata/.astc_done" && ! -f "${gamedir}/gamedata/.nintendo_done" ]]; then
+    xdelta_bin=""
+    for d in "$controlfolder" /opt/system/Tools/PortMaster /opt/tools/PortMaster /userdata/roms/ports/PortMaster "${XDG_DATA_HOME:-$HOME/.local/share}/PortMaster" /roms/ports/PortMaster; do
+        if [[ -n "$d" && -f "$d/xdelta3" ]]; then xdelta_bin="$d/xdelta3"; break; fi
+    done
+    nintendo_ok=1
+    if [[ ! -f "$xdelta_bin" ]]; then
+        echo "WARNING: xdelta3 not found - skipping Nintendo button colours."
+        log "WARNING: xdelta3 ($xdelta_bin) missing - skipping."
+        nintendo_ok=0
     fi
-    if [[ -f "${gamedir}/patches/attribs.xnb" ]]; then
-        cp "${gamedir}/patches/attribs.xnb" "${gamedir}/gamedata/Content/gfx/attribs.xnb"
-        log "Applied Nintendo-style button-color attribs.xnb before ASTC repack."
-    else
-        log "WARNING: CM_BUTTONLAYOUT=nintendo but patches/attribs.xnb not found — skipping."
+    if [[ $nintendo_ok -eq 1 ]]; then
+        for n in sprites attribs text; do
+            xdelta_file="${gamedir}/patches/${n}-nintendo.xdelta"
+            target="${gamedir}/gamedata/Content/gfx/${n}.xnb"
+            if [[ ! -f "$xdelta_file" ]] || [[ ! -f "$target" ]]; then
+                echo "WARNING: ${n}.xnb or its xdelta not found - skipping."
+                log "WARNING: missing $xdelta_file or $target - skipping."
+            elif "$xdelta_bin" -d -s "$target" "$xdelta_file" "${target}.new" && mv "${target}.new" "$target"; then
+                log "Applied Nintendo-style button colours to ${n}.xnb before ASTC repack."
+            else
+                rm -f "${target}.new"
+                echo "WARNING: Could not apply the Nintendo button colours to ${n}.xnb - continuing with the original."
+                log "WARNING: xdelta failed on ${target} - continuing with original."
+                nintendo_ok=0
+            fi
+        done
+        [[ $nintendo_ok -eq 1 ]] && touch "${gamedir}/gamedata/.nintendo_done"
     fi
-    if [[ -f "${gamedir}/patches/text.xnb" ]]; then
-        cp "${gamedir}/patches/text.xnb" "${gamedir}/gamedata/Content/gfx/text.xnb"
-        log "Applied Nintendo-style button-color text.xnb before ASTC repack."
-    else
-        log "WARNING: CM_BUTTONLAYOUT=nintendo but patches/text.xnb not found — skipping."
-    fi
+fi
+
+# Language selection (English = no lang.txt)
+if [[ -n "$CM_LANGUAGE" && "$CM_LANGUAGE" != "en_US.UTF-8" ]]; then
+    echo "$CM_LANGUAGE" > "${gamedir}/lang.txt"
+    log "Language set to $CM_LANGUAGE (lang.txt written)."
+else
+    rm -f "${gamedir}/lang.txt"
+    log "Language: English (no lang.txt)."
 fi
 
 # MonoMod/FixTypeRef
 patch_step() {
+    if [[ -f "${gamedir}/gamedata/.patch_done" ]]; then
+        # Update case: patches changed, game already set up. Refresh checksums and force MonoMod regeneration.
+        rm -f "${gamedir}/gamedata/MONOMODDED_${gameassembly}"
+        sha1sum "${gamedir}/gamedata/${gameassembly}" > "${gamedir}/gamedata/.ver_checksum"
+        sha1sum "${gamedir}/patches/"*.dll >> "${gamedir}/gamedata/.ver_checksum"
+        echo "Game patches updated. OK" >> "$PATCH_BUFFER"
+        return 0
+    fi
     if [[ ! -f "${gamedir}/gamedata/.patch_done" ]]; then
         echo "Applying game patches..." >> "$PATCH_BUFFER"
         export MONOMOD_MODS="$gamedir/patches"

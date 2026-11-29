@@ -6,6 +6,10 @@ Thanks to [JohnnyonFlame](https://github.com/JohnnyonFlame) for the FNA/Mono pat
 
 Thanks to the PortMaster team for the tools and infrastructure that make ports like this possible.
 
+## Button colours
+
+During the first setup you are asked whether your device uses Nintendo-style buttons (for example the R36S, with the yellow B button at the bottom) or the standard Xbox layout. The Nintendo colours are applied to your own game files as a small binary patch (xdelta). No original game files are included in this port.
+
 ## Controls
 
 | Key | Action |
@@ -26,3 +30,24 @@ Thanks to the PortMaster team for the tools and infrastructure that make ports l
 | D-Pad Right | Email |
 | Select | Inventory |
 | Start | Pause / Confirm |
+
+## Language
+
+The game language is chosen during the first setup.
+
+To change it later, edit the file `lang.txt` in the port folder (`ports/charliemurder/lang.txt`) and replace its content with one of the following codes. The file must contain only this one line.
+
+| Language   | Code          |
+|------------|---------------|
+| English    | `en_US.UTF-8` (or delete `lang.txt`) |
+| Deutsch    | `de_DE.UTF-8` |
+| Français   | `fr_FR.UTF-8` |
+| Italiano   | `it_IT.UTF-8` |
+| Español    | `es_ES.UTF-8` |
+| Português  | `pt_PT.UTF-8` |
+| Русский    | `ru_RU.UTF-8` |
+| 日本語      | `ja_JP.UTF-8` |
+
+If `lang.txt` does not exist, create it with exactly that name. The change takes effect at the next start of the game, no new setup is required.
+
+When you update an existing installation, a short setup runs once (no texture conversion) and asks the questions again. The language answer is applied right away. The button colour answer only has an effect on a fresh installation, because the textures are already converted by then. You can also change the language at any time by editing `lang.txt` as described above.

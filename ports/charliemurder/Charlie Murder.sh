@@ -141,6 +141,13 @@ case "$cfw_lower" in
         ;;
 esac
 
+# Language override
+if [ -f "$gamedir/lang.txt" ]; then
+    CM_LANG="$(head -n 1 "$gamedir/lang.txt" | tr -d '[:space:]')"
+    [ -n "$CM_LANG" ] && export LANG="$CM_LANG" LC_ALL="$CM_LANG"
+fi
+echo "Language override: ${CM_LANG:-none}"
+
 # Run MonoMod to create MONOMODDED_CharlieMurder.exe (only if not already present)
 cp "$gamedir/dlls/FNA.Steamworks.dll" "$gamedir/gamedata/FNA.Steamworks.dll"
 if [ ! -f "$gamedir/gamedata/MONOMODDED_${gameassembly}" ]; then
@@ -151,6 +158,8 @@ if [ ! -f "$gamedir/gamedata/MONOMODDED_${gameassembly}" ]; then
     $TASKSET mono --ffast-math -O=all "$gamedir/monomod/MonoMod.exe" \
         "$gamedir/gamedata/${gameassembly}" 2>> "$gamedir/monomod_error.txt"
     echo "MonoMod exit code: $?"
+    (cd "$gamedir/monomod" && mono FixTypeRef.exe "$gamedir/gamedata/MONOMODDED_${gameassembly}") >> "$gamedir/monomod_error.txt" 2>&1
+    echo "FixTypeRef exit code: $?"
 
     # Cleanup: remove patch dll from gamedata
     rm -f "$gamedir/gamedata/CharlieMurder.CharlieMurderPatches.mm.dll"
