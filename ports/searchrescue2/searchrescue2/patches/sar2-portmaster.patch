@@ -1,0 +1,840 @@
+diff --git a/src/SConscript b/src/SConscript
+index eb49dce..b0764c3 100644
+--- a/src/SConscript
++++ b/src/SConscript
+@@ -70,7 +70,7 @@ env.Append(LIBS = ['m', 'SDL2', 'SM', 'ICE',
+ # Set the scenery editor GTK toolkit major version here.
+ # Can be 0 to disable the editor GTK UI.
+ # For now, please set the gtk_version variable to 0 or 3 only.
+-gtk_version = 3
++gtk_version = 0
+ 
+ # Check if GTK libraries and headers are installed
+ import subprocess
+diff --git a/src/config.h b/src/config.h
+index 9186965..c5f1c9c 100644
+--- a/src/config.h
++++ b/src/config.h
+@@ -1430,7 +1430,7 @@ MISSION ACCOMPLISHED"
+ MISSION FAILED"
+ 
+ #define SAR_MESG_MISSION_POST_FAILED_BANNER	"\
+-PRESS SPACE TO CONTINUE"
++PRESS START TO CONTINUE"
+ 
+ 
+ #define SAR_MESG_MISSION_ACCOMPLISHED		"\
+@@ -1499,7 +1499,7 @@ CRASH"
+ COLLISION"
+ 
+ #define SAR_MESG_POST_CRASH_BANNER		"\
+-PRESS SPACE TO CONTINUE"
++PRESS START TO CONTINUE"
+ 
+ #define SAR_MESG_CRASH_OVERSPEED_BANNER		"\
+ STRUCTURE OVERSPEED FAILURE"
+diff --git a/src/gw.h b/src/gw.h
+index 9aa0dfe..318ec79 100644
+--- a/src/gw.h
++++ b/src/gw.h
+@@ -871,6 +871,10 @@ extern void GWImageDrawFromDataRGB(
+ 	gw_display_struct *display, const void *data,
+ 	int x, int y, int width, int height
+ );
++extern void GWDrawImageQuad(
++	const void *img_data, int img_width, int img_height, GLenum img_format,
++	int x, int y, int width, int height
++);
+ extern void GWImageDrawFromDataRGBA(
+ 	gw_display_struct *display, const void *data,
+ 	int x, int y, int width, int height
+diff --git a/src/gwx.c b/src/gwx.c
+index 98563e9..3f8c530 100644
+--- a/src/gwx.c
++++ b/src/gwx.c
+@@ -1236,7 +1236,7 @@ Window GWCreateWindow(
+ 	wa.background_pixmap = None;
+ 	wa.border_pixel = display->black_pix;
+ 	wa.bit_gravity = ForgetGravity;
+-	wa.win_gravity = CenterGravity;
++	wa.win_gravity = NorthWestGravity;
+ 	wa.backing_store = NotUseful;
+ 	wa.save_under = False;
+ 	wa.event_mask = StructureNotifyMask | ExposureMask |
+@@ -1927,6 +1927,14 @@ enviroment variable `DISPLAY' is set properly.\n"
+ 		GLX_ALPHA_SIZE, &vi_val
+ 	    ))
+ 		display->alpha_channel_bits = vi_val;
++
++	    /* Some GLX layers (gl4es/Crusty) report 0 here for a Visual
++	     * that was matched with these attributes, trust the list.
++	     */
++	    if(i == 0 || i == 2)
++		display->has_double_buffer = True;
++	    if(i == 0 || i == 1)
++		display->alpha_channel_bits = MAX(display->alpha_channel_bits, 8);
+ 	}
+ 
+ 	/* Failed to find a useable Visual? */
+@@ -2206,6 +2214,16 @@ Your hardware may have a Visual that is not compatible with this program.\n"
+ 	/* Sanitize the geometry for creation of the first toplevel
+ 	 * window to fall within the root window's size
+ 	 */
++	if(width > display->root_width)
++	{
++	    width = display->root_width;
++	    x = 0;
++	}
++	if(height > display->root_height)
++	{
++	    height = display->root_height;
++	    y = 0;
++	}
+ 	if((x + width) < off_screen_margin)
+ 	    x = off_screen_margin - width;
+ 	if((y + height) < off_screen_margin)
+@@ -5454,6 +5472,107 @@ int GWGetFontSize(
+  *      GWOrtho2D() must be called to transform orientations before 
+  *      using this function.
+  */
++/*
++ *	Draws characters of a bitmap font as textured quads, glBitmap()
++ *	does not render under gl4es. Glyphs are packed into one RGBA
++ *	atlas per font (16x16 cells), built on first use. (x, y) is the
++ *	lower left corner of the first character in GL coordinates.
++ */
++static void GWDrawGlyphQuads(
++	const u_int8_t *font_header, int x, int y,
++	const unsigned char *string, int n
++)
++{
++	#define GW_GLYPH_FONTS_MAX	16
++	static const u_int8_t *atlas_font[GW_GLYPH_FONTS_MAX];
++	static GLuint atlas_tex[GW_GLYPH_FONTS_MAX];
++	static int atlas_total = 0;
++	int i, slot = -1;
++	int fw = font_header[0], fh = font_header[1];
++	int ws = font_header[2], bpl = font_header[4];
++	int aw = 16 * fw, ah = 16 * fh;
++
++	if((fw < 1) || (fh < 1) || (n < 1))
++	    return;
++
++	for(i = 0; i < atlas_total; i++)
++	{
++	    if(atlas_font[i] == font_header)
++	    {
++		slot = i;
++		break;
++	    }
++	}
++	if(slot < 0)
++	{
++	    const u_int8_t *font_data = font_header + 32;
++	    u_int8_t *pix;
++	    int c, row, col;
++
++	    if(atlas_total >= GW_GLYPH_FONTS_MAX)
++		return;
++	    slot = atlas_total++;
++	    atlas_font[slot] = font_header;
++
++	    pix = (u_int8_t *)calloc(aw * ah, 4);
++	    if(pix == NULL)
++		return;
++	    for(c = 0; c < 256; c++)
++	    {
++		const u_int8_t *g = font_data + (size_t)bpl * fh * c;
++		int ox = (c % 16) * fw, oy = (c / 16) * fh;
++		for(row = 0; row < fh; row++)
++		{
++		    for(col = 0; col < fw; col++)
++		    {
++			u_int8_t *d = pix + (((oy + row) * aw) + ox + col) * 4;
++			d[0] = d[1] = d[2] = 255;
++			d[3] = (g[(row * bpl) + (col / 8)] & (0x80 >> (col % 8))) ? 255 : 0;
++		    }
++		}
++	    }
++	    glGenTextures(1, &atlas_tex[slot]);
++	    glBindTexture(GL_TEXTURE_2D, atlas_tex[slot]);
++	    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++	    glTexImage2D(
++		GL_TEXTURE_2D, 0, GL_RGBA, aw, ah, 0,
++		GL_RGBA, GL_UNSIGNED_BYTE, pix
++	    );
++	    free(pix);
++	}
++
++	glPushAttrib(GL_ENABLE_BIT | GL_TEXTURE_BIT | GL_COLOR_BUFFER_BIT);
++	glBindTexture(GL_TEXTURE_2D, atlas_tex[slot]);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++	glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
++	glDisable(GL_DEPTH_TEST);
++	glDisable(GL_LIGHTING);
++	glDisable(GL_BLEND);
++	glEnable(GL_TEXTURE_2D);
++	glEnable(GL_ALPHA_TEST);
++	glAlphaFunc(GL_GREATER, 0.5f);
++	glBegin(GL_QUADS);
++	for(i = 0; i < n; i++)
++	{
++	    int c = string[i];
++	    float s0 = (float)((c % 16) * fw) / (float)aw;
++	    float s1 = (float)(((c % 16) * fw) + fw) / (float)aw;
++	    float t0 = (float)((c / 16) * fh) / (float)ah;
++	    float t1 = (float)(((c / 16) * fh) + fh) / (float)ah;
++	    int x0 = x + (i * ws), y0 = y;
++
++	    glTexCoord2f(s0, t0); glVertex2i(x0, y0);
++	    glTexCoord2f(s1, t0); glVertex2i(x0 + fw, y0);
++	    glTexCoord2f(s1, t1); glVertex2i(x0 + fw, y0 + fh);
++	    glTexCoord2f(s0, t1); glVertex2i(x0, y0 + fh);
++	}
++	glEnd();
++	glPopAttrib();
++}
++
+ #ifdef USE_OLD_GWDRAWSTRING
+ void GWDrawString(
+ 	gw_display_struct *display,
+@@ -5603,18 +5722,12 @@ void GWDrawString(
+ 	    y = 0;
+ 	}
+ 
+-	glRasterPos2i(x, y);
+-	for(; *string; string++)
+-	{
+-	    char_offset = bytes_per_char * (*string);
+-
+-	    glBitmap(
+-		font_width, font_height,
+-		(GLfloat)xorig, (GLfloat)yorig,
+-		(GLfloat)width_spacing, 0.0,
+-		font_data + char_offset
+-	    );
+-	}
++	(void)font_data; (void)bytes_per_char; (void)char_offset;
++	(void)font_width; (void)font_height; (void)line_spacing;
++	GWDrawGlyphQuads(
++	    font_header, x - (int)xorig, y - (int)yorig,
++	    (const unsigned char *)string, STRLEN(string)
++	);
+ }
+ #endif	/* USE_OLD_GWDRAWSTRING */
+ 
+@@ -5676,15 +5789,12 @@ void GWDrawCharacter(
+ 	/* Convert y position */
+ 	y = height - y - font_height;
+ 
+-	glRasterPos2i(x, y);
+-	glBitmap(
+-	    font_width, font_height,
+-	    0.0, 0.0,
+-	    (GLfloat)width_spacing, 0.0,
+-	    &font_data[
+-		bytes_per_char_len * c
+-	    ]
+-	);
++	(void)font_data; (void)bytes_per_char_len; (void)width_spacing;
++	(void)line_spacing; (void)font_width;
++	{
++	    unsigned char uc = (unsigned char)c;
++	    GWDrawGlyphQuads(font_header, x, y, &uc, 1);
++	}
+ }
+ 
+ 
+@@ -5952,6 +6062,108 @@ const u_int8_t *GWImageLoadFromDataSharedRGBA(
+  *
+  *	img_format may be GL_RGB or GL_RGBA.
+  */
++/*
++ *	Draws image data as a textured quad with its top left corner at
++ *	(x, y) in GL coordinates, scaled to width x height. glDrawPixels()
++ *	does not render under gl4es.
++ */
++void GWDrawImageQuad(
++	const void *img_data, int img_width, int img_height, GLenum img_format,
++	int x, int y, int width, int height
++)
++{
++#define GW_IMG_CACHE_MAX	64
++	static struct {
++	    const void *data;
++	    int w, h;
++	    GLenum fmt;
++	    unsigned long sum;
++	    GLuint tex;
++	    unsigned long used;
++	} cache[GW_IMG_CACHE_MAX];
++	static unsigned long tick = 0;
++	int i, slot = -1, bpp = (img_format == GL_RGBA) ? 4 : 3;
++	unsigned long sum = 0;
++	const unsigned char *b = (const unsigned char *)img_data;
++	size_t n, step;
++
++	if((img_data == NULL) || (img_width < 1) || (img_height < 1))
++	    return;
++
++	/* Cheap fingerprint, so a freed image whose address gets reused
++	 * for different pixels is not drawn from a stale texture.
++	 */
++	n = (size_t)img_width * (size_t)img_height * (size_t)bpp;
++	step = (n / 61) | 1;
++	for(i = 0; (size_t)i * step < n; i++)
++	    sum = (sum * 31) + b[(size_t)i * step];
++
++	for(i = 0; i < GW_IMG_CACHE_MAX; i++)
++	{
++	    if((cache[i].tex != 0) && (cache[i].data == img_data) &&
++	       (cache[i].w == img_width) && (cache[i].h == img_height) &&
++	       (cache[i].fmt == img_format) && (cache[i].sum == sum)
++	    )
++	    {
++		slot = i;
++		break;
++	    }
++	}
++
++	glPushAttrib(GL_ENABLE_BIT | GL_TEXTURE_BIT | GL_CURRENT_BIT);
++	if(slot < 0)
++	{
++	    /* Not cached, use a free slot or the least recently used */
++	    slot = 0;
++	    for(i = 0; i < GW_IMG_CACHE_MAX; i++)
++	    {
++		if(cache[i].tex == 0)
++		{
++		    slot = i;
++		    break;
++		}
++		if(cache[i].used < cache[slot].used)
++		    slot = i;
++	    }
++	    if(cache[slot].tex != 0)
++		glDeleteTextures(1, &cache[slot].tex);
++	    cache[slot].tex = 0;
++	    glGenTextures(1, &cache[slot].tex);
++	    glBindTexture(GL_TEXTURE_2D, cache[slot].tex);
++	    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++	    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++	    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++	    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++	    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++	    glTexImage2D(
++		GL_TEXTURE_2D, 0, img_format, img_width, img_height, 0,
++		img_format, GL_UNSIGNED_BYTE, img_data
++	    );
++	    cache[slot].data = img_data;
++	    cache[slot].w = img_width;
++	    cache[slot].h = img_height;
++	    cache[slot].fmt = img_format;
++	    cache[slot].sum = sum;
++	}
++	else
++	{
++	    glBindTexture(GL_TEXTURE_2D, cache[slot].tex);
++	}
++	cache[slot].used = ++tick;
++
++	glDisable(GL_DEPTH_TEST);
++	glDisable(GL_LIGHTING);
++	glEnable(GL_TEXTURE_2D);
++	glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
++	glBegin(GL_QUADS);
++	glTexCoord2f(0.0f, 0.0f); glVertex2i(x, y);
++	glTexCoord2f(1.0f, 0.0f); glVertex2i(x + width, y);
++	glTexCoord2f(1.0f, 1.0f); glVertex2i(x + width, y - height);
++	glTexCoord2f(0.0f, 1.0f); glVertex2i(x, y - height);
++	glEnd();
++	glPopAttrib();
++}
++
+ static void GWImageDrawFromDataNexus(
+ 	gw_display_struct *display, const u_int8_t *img_data,
+ 	int x, int y, int width, int height,
+@@ -6006,11 +6218,10 @@ static void GWImageDrawFromDataNexus(
+ 	    StateGLAlphaFunc(&display->state_gl, GL_GREATER, 0.5f);
+ 	}
+ 
+-	/* Draw the image */
+-	glDrawPixels(
+-	    img_width, img_height,
+-	    img_format, GL_UNSIGNED_BYTE,
+-	    (const GLvoid *)img_data
++	GWDrawImageQuad(
++	    img_data, img_width, img_height, img_format,
++	    CLIP(x2, 0, win_width - 1), CLIP(y2, 0, win_height - 1),
++	    width, height
+ 	);
+ 
+ 	/* Restore GL states */
+diff --git a/src/image.c b/src/image.c
+index 6b45c9f..5ba1581 100644
+--- a/src/image.c
++++ b/src/image.c
+@@ -192,7 +192,6 @@ void SARImageDraw(
+ {
+ 	StateGLBoolean alpha_test;
+ 	GLint x2, y2;
+-	GLfloat x_zoom_factor, y_zoom_factor;
+ 	int win_width, win_height;
+ 
+ 
+@@ -221,36 +220,18 @@ void SARImageDraw(
+ 	if(y2 < 0)
+ 	    y2 = 0;
+ 
+-	/* Calculate zoom factors */
+-	x_zoom_factor = (GLfloat)width / (GLfloat)img->width;
+-	y_zoom_factor = -(GLfloat)height / (GLfloat)img->height;
+- 
+-
+-	/* Set starting drawing position */
+-	glRasterPos2i(
+-	    CLIP(x2, 0, win_width - 1),
+-	    CLIP(y2, 0, win_height - 1)
+-	);
+-
+-	/* Set zoom factor */
+-	glPixelZoom(x_zoom_factor, y_zoom_factor);
+-
+ 	/* Enable GL alpha testing (some images have transparent pixels) */
+ 	alpha_test = display->state_gl.alpha_test;
+ 	StateGLEnable(&display->state_gl, GL_ALPHA_TEST);
+ 	StateGLAlphaFunc(&display->state_gl, GL_GREATER, 0.5f);
+ 
+-	/* Draw the image */
+-	glDrawPixels(
+-	    img->width, img->height,
+-	    GL_RGBA, GL_UNSIGNED_BYTE,
+-	    (const GLvoid *)img->data
++	GWDrawImageQuad(
++	    img->data, img->width, img->height, GL_RGBA,
++	    CLIP(x2, 0, win_width - 1), CLIP(y2, 0, win_height - 1),
++	    width, height
+ 	);
+ 
+ 	/* Restore GL states */
+ 	if(!alpha_test)
+ 	    StateGLDisable(&display->state_gl, GL_ALPHA_TEST);
+-
+-	/* Restore zoom */
+-	glPixelZoom(1.0f, 1.0f);
+ }
+diff --git a/src/main.c b/src/main.c
+index 8ef958e..0b8db09 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -146,7 +146,54 @@ float	time_compensation,
+ /*
+  *	Records visibility of window.
+  */
+-static int is_visible = 0;
++static int is_visible = 1;
++
++
++/*
++ *	Last pointer position, and the cursor drawn in the menus (the
++ *	compositor's own cursor is off so it matches the hit areas).
++ */
++static int menu_pointer_x = 320, menu_pointer_y = 240;
++
++static void SARDrawMenuCursor(gw_display_struct *display)
++{
++	static const char *art[19] = {
++	    "X          ", "XX         ", "X.X        ", "X..X       ",
++	    "X...X      ", "X....X     ", "X.....X    ", "X......X   ",
++	    "X.......X  ", "X........X ", "X.....XXXXX", "X..X..X    ",
++	    "X.X X..X   ", "XX  X..X   ", "X    X..X  ", "     X..X  ",
++	    "      X..X ", "      X..X ", "       XX  "
++	};
++	static unsigned char img[19 * 11 * 4];
++	static int init = 0;
++	int x, y, win_width, win_height;
++
++	if(!init)
++	{
++	    for(y = 0; y < 19; y++)
++		for(x = 0; x < 11; x++)
++		{
++		    unsigned char *p = &img[(y * 11 + x) * 4];
++		    char c = art[y][x];
++		    p[0] = p[1] = p[2] = (c == '.') ? 255 : 0;
++		    p[3] = (c == ' ') ? 0 : 255;
++		}
++	    init = 1;
++	}
++
++	GWContextGet(
++	    display, GWContextCurrent(display),
++	    NULL, NULL, NULL, NULL, &win_width, &win_height
++	);
++	glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT);
++	glEnable(GL_ALPHA_TEST);
++	glAlphaFunc(GL_GREATER, 0.5f);
++	GWDrawImageQuad(
++	    img, 11, 19, GL_RGBA,
++	    menu_pointer_x, win_height - menu_pointer_y, 11, 19
++	);
++	glPopAttrib();
++}
+ 
+ 
+ /*
+@@ -832,6 +879,9 @@ void SARPointerCB(
+ 	if(core_ptr == NULL)
+ 	    return;
+ 
++	menu_pointer_x = x;
++	menu_pointer_y = y;
++
+ 	display = core_ptr->display;
+ 	if(display == NULL)
+ 	    return;
+@@ -937,7 +987,10 @@ void SARReshapeCB(int ctx_num, void *ptr, int x, int y, int width, int height)
+ 	    glViewport(0, 0, width, height);
+ 	    sar_menu_struct *menu = SARGetCurrentMenuPtr(core_ptr);
+ 	    if (menu != NULL)
++	    {
+ 		SARMenuDrawAll(display, menu);
++		GWSwapBuffer(display);
++	    }
+ 	}
+ }
+ 
+@@ -1440,15 +1493,26 @@ GCTL_JS_AXIS_ROLE_AS_THROTTLE_AND_RUDDER;
+ #ifdef __MSW__
+ 	strncpy(dname.local_data, cwd, PATH_MAX);
+ #else
+-	s = getenv("HOME");
+-	if(s == NULL)
+-	    s = cwd;
+-	s2 = PrefixPaths(s, SAR_DEF_LOCAL_DATA_DIR);
+-	strncpy(
+-	    dname.local_data,
+-	    (s2 != NULL) ? s2 : cwd,
+-	    PATH_MAX
+-	);
++	s = getenv("SAR2_CONFIG");
++	if((s != NULL) && ISPATHABSOLUTE(s))
++	{
++	    /* Config folder given by the launcher, the user's HOME is
++	     * not the same as the one the game runs with under sudo.
++	     */
++	    strncpy(dname.local_data, s, PATH_MAX);
++	}
++	else
++	{
++	    s = getenv("HOME");
++	    if(s == NULL)
++		s = cwd;
++	    s2 = PrefixPaths(s, SAR_DEF_LOCAL_DATA_DIR);
++	    strncpy(
++		dname.local_data,
++		(s2 != NULL) ? s2 : cwd,
++		PATH_MAX
++	    );
++	}
+ #endif
+ 	dname.local_data[PATH_MAX - 1] = '\0';
+ 
+@@ -2318,6 +2382,30 @@ void SARManage(void *ptr)
+ 	     * currently on.
+ 	     */
+ 	    SARMenuManage(core_ptr, core_ptr->menu[cur_menu]);
++
++	    /* Redraw and present the menu about 60 times a second even when
++	     * nothing changed: Westonpack draws its software mouse cursor
++	     * into each presented frame, so without this the cursor only
++	     * moves when the menu redraws. The back buffer is cleared after
++	     * a swap, so the whole menu has to be drawn again.
++	     */
++	    {
++		static struct timeval last_present;
++		struct timeval now;
++		gettimeofday(&now, NULL);
++		if(((now.tv_sec - last_present.tv_sec) * 1000000L +
++		    (now.tv_usec - last_present.tv_usec)) >= 16000L
++		)
++		{
++		    last_present = now;
++		    SARMenuDrawAll(
++			core_ptr->display, core_ptr->menu[cur_menu]
++		    );
++		    SARTextInputDraw(core_ptr->text_input);
++		    SARDrawMenuCursor(core_ptr->display);
++		    GWSwapBuffer(core_ptr->display);
++		}
++	    }
+ 	}
+ 	else
+ 	{
+diff --git a/src/menu.c b/src/menu.c
+index 5e163a4..41a990d 100644
+--- a/src/menu.c
++++ b/src/menu.c
+@@ -4592,6 +4592,8 @@ int SARMenuManagePointer(
+ 		/* Calculate coordinate bounds */
+ 		x_min = (int)MAX(xp - (w / 2), 0);
+ 		x_max = (int)MAX(x_min + w, w);
++		if(button->hit_width > w)
++		    x_max = x_min + button->hit_width;
+ 		y_min = (int)MAX(yp - (h / 2), 0);
+ 		y_max = (int)MAX(y_min + h, h);
+ 
+diff --git a/src/menu.h b/src/menu.h
+index a28fc91..177719b 100644
+--- a/src/menu.h
++++ b/src/menu.h
+@@ -116,6 +116,7 @@ typedef struct {
+ 		offset_y;
+ 	int	width,		/* Size in pixels */
+ 		height;
++	int	hit_width;	/* Pointer hit width from the left edge, 0 = width */
+ 	Boolean	sensitive;
+ 
+ #define SAR_MENU_BUTTON_STATE_UNARMED		0
+diff --git a/src/menumap.c b/src/menumap.c
+index fcde1dc..a30e3ce 100644
+--- a/src/menumap.c
++++ b/src/menumap.c
+@@ -734,17 +734,13 @@ void SARMenuMapDraw(
+ 		    )
+ 			break;
+ 
+-		    glPixelZoom(1.0, -1.0);
+ 		    StateGLEnable(&display->state_gl, GL_ALPHA_TEST);
+ 		    StateGLAlphaFunc(&display->state_gl, GL_GREATER, 0.5);
+-		    glRasterPos2i(
+-		        marking_xp - (image->width / 2),
+-		        marking_yp + (image->height / 2)
+-		    );
+-		    glDrawPixels(
+-			image->width, image->height,
+-			GL_RGBA, GL_UNSIGNED_BYTE,
+-			image->data
++		    GWDrawImageQuad(
++			image->data, image->width, image->height, GL_RGBA,
++			marking_xp - (image->width / 2),
++			marking_yp + (image->height / 2),
++			image->width, image->height
+ 		    );
+ 		}
+ 		break;
+diff --git a/src/objio.c b/src/objio.c
+index f630d32..2d48f8d 100644
+--- a/src/objio.c
++++ b/src/objio.c
+@@ -1880,7 +1880,7 @@ static void SARObjLoadProcessVisualPrimitive(
+ 	void *p, const char *filename, int line_num
+ )
+ {
+-	int i, ptype, v_total = 0;
++	int i, k, ptype, v_total = 0;
+ 	Boolean need_end_primitive = False;
+ 	mp_vertex_struct *ns = NULL, **nd = NULL;
+ 	mp_vertex_struct *vs = NULL, **vd = NULL;
+@@ -2001,12 +2001,16 @@ static void SARObjLoadProcessVisualPrimitive(
+ 
+ 	  case V3DMP_TYPE_QUAD:
+ 	    mp_quad = (mp_quad_struct *)p;
+-	    if(last_begin_primitive_type != ptype)
++	    /* Quads are emitted as two triangles in the triangles block,
++	     * so neighbouring triangles and quads merge into one block
++	     * (gl4es draws every glBegin() block separately).
++	     */
++	    if(last_begin_primitive_type != V3DMP_TYPE_TRIANGLE)
+ 	    {
+ 		vmodel->statements++;
+ 		vmodel->mem_size += 2 * sizeof(GLuint);
+-		glBegin(GL_QUADS);
+-		last_begin_primitive_type = ptype;
++		glBegin(GL_TRIANGLES);
++		last_begin_primitive_type = V3DMP_TYPE_TRIANGLE;
+ 	    }
+ 	    ns = &mp_quad->n[0];
+ 	    vs = &mp_quad->v[0];
+@@ -2053,8 +2057,11 @@ static void SARObjLoadProcessVisualPrimitive(
+ 	 * becuase the winding stored on V3D model file is clockwise
+ 	 * and we need to handle it counter-clockwise
+ 	 */
+-	for(i = v_total - 1; i >= 0; i--)
++	for(k = 0; k < ((ptype == V3DMP_TYPE_QUAD) ? 6 : v_total); k++)
+ 	{
++	    static const int quad_tri_seq[6] = { 3, 2, 1, 3, 1, 0 };
++	    i = (ptype == V3DMP_TYPE_QUAD) ? quad_tri_seq[k] : (v_total - 1 - k);
++
+ 	    /* Get vertex values but do not set just yet, we only need
+ 	     * the coordinates for now in order to set the texcoord
+ 	     * first (in case the texture is being plane oriented)
+@@ -2250,7 +2257,8 @@ static void SARObjLoadProcessVisualModel(
+ 	     * If it does then glEnd() needs to be called to end the
+ 	     * first glBegin() that was not ended
+ 	     */
+-	    if((last_begin_primitive_type != ptype) &&
++	    if((last_begin_primitive_type !=
++		((ptype == V3DMP_TYPE_QUAD) ? V3DMP_TYPE_TRIANGLE : ptype)) &&
+ 	       (last_begin_primitive_type > -1)
+ 	    )
+ 	    {
+diff --git a/src/sardraw.c b/src/sardraw.c
+index 229792c..c9bf365 100644
+--- a/src/sardraw.c
++++ b/src/sardraw.c
+@@ -49,6 +49,31 @@
+ #include "sardrawdefs.h"
+ #include "config.h"
+ 
++/* Objects entirely beyond the far clip plane (the visibility distance)
++ * cannot be visible, see SARObjCulled().
++ */
++
++static int SARObjCulled(
++	const sar_dc_struct *dc, sar_object_struct *o,
++	const sar_position_struct *pos
++)
++{
++	/* Terrain tiles are positioned by an offset inside their model,
++	 * and are centered on it. Everything else is small.
++	 */
++	float cx = (float)pos->x, cy = (float)pos->y, r = 1000.0f;
++	const sar_object_ground_struct *g = SAR_OBJ_GET_GROUND(o);
++	if((g != NULL) && (g->x_len > 0.0f) && (g->y_len > 0.0f))
++	{
++	    cx += g->x_trans;
++	    cy += g->y_trans;
++	    r = 0.7072f * MAX(g->x_len, g->y_len);
++	}
++	return((float)SFMHypot2(
++	    cx - dc->camera_pos.x, cy - dc->camera_pos.y
++	) - r > dc->visibility_max);
++}
++
+ 
+ /* Camera Setting */
+ static void SARSetCameraMapDrawGCC(sar_dc_struct *dc, int obj_num);
+@@ -6566,7 +6591,8 @@ void SARDraw(sar_core_struct *core_ptr)
+ 		distance = (float)SFMHypot2(
+ 		    pos->x - dc->camera_pos.x, pos->y - dc->camera_pos.y
+ 		);
+-		if(distance > obj_ptr->range)
++		if((distance > obj_ptr->range) ||
++		   SARObjCulled(dc, obj_ptr, pos))
+ 		{
+ 		    /* Out of range with camera */
+ 
+@@ -6908,7 +6934,8 @@ void SARDraw(sar_core_struct *core_ptr)
+ 		distance = (float)SFMHypot2(
+ 		    pos->x - dc->camera_pos.x, pos->y - dc->camera_pos.y
+ 		);
+-		if(distance > obj_ptr->range)
++		if((distance > obj_ptr->range) ||
++		   SARObjCulled(dc, obj_ptr, pos))
+ 		    break;
+ 
+ 		/* Is camera above and object below lowest cloud layer? */
+@@ -7066,7 +7093,8 @@ void SARDraw(sar_core_struct *core_ptr)
+ 		distance = (float)SFMHypot2(
+ 		    pos->x - dc->camera_pos.x, pos->y - dc->camera_pos.y
+ 		);
+-		if(distance > obj_ptr->range)
++		if((distance > obj_ptr->range) ||
++		   SARObjCulled(dc, obj_ptr, pos))
+ 		    break;
+ 
+ 		/* Calculate 3D distance */
+@@ -7133,7 +7161,8 @@ void SARDraw(sar_core_struct *core_ptr)
+ 		distance = (float)SFMHypot2(
+ 		    pos->x - dc->camera_pos.x, pos->y - dc->camera_pos.y
+ 		);
+-		if(distance > obj_ptr->range)
++		if((distance > obj_ptr->range) ||
++		   SARObjCulled(dc, obj_ptr, pos))
+ 		    break;
+ 
+ 		/* Calculate 3D distance */
+@@ -7185,7 +7214,8 @@ void SARDraw(sar_core_struct *core_ptr)
+ 		distance = (float)SFMHypot2(
+ 		    pos->x - dc->camera_pos.x, pos->y - dc->camera_pos.y
+ 		);
+-		if(distance > obj_ptr->range)
++		if((distance > obj_ptr->range) ||
++		   SARObjCulled(dc, obj_ptr, pos))
+ 		    break;
+ 
+ 		/* Is camera above and object below lowest cloud layer? */
+@@ -7240,7 +7270,8 @@ void SARDraw(sar_core_struct *core_ptr)
+ 		distance = (float)SFMHypot2(
+ 		    pos->x - dc->camera_pos.x, pos->y - dc->camera_pos.y
+ 		);
+-		if(distance > obj_ptr->range)
++		if((distance > obj_ptr->range) ||
++		   SARObjCulled(dc, obj_ptr, pos))
+ 		    break;
+ 
+ 		/* Get direction */
+@@ -7259,7 +7290,8 @@ void SARDraw(sar_core_struct *core_ptr)
+ 		distance = (float)SFMHypot2(
+ 		    pos->x - dc->camera_pos.x, pos->y - dc->camera_pos.y
+ 		);
+-		if(distance > obj_ptr->range)
++		if((distance > obj_ptr->range) ||
++		   SARObjCulled(dc, obj_ptr, pos))
+ 		    break;
+ 
+ 		/* Get direction */
+@@ -7303,7 +7335,8 @@ void SARDraw(sar_core_struct *core_ptr)
+ 		distance = (float)SFMHypot2(
+ 		    pos->x - dc->camera_pos.x, pos->y - dc->camera_pos.y
+ 		);
+-		if(distance > obj_ptr->range)
++		if((distance > obj_ptr->range) ||
++		   SARObjCulled(dc, obj_ptr, pos))
+ 		    break;
+ 
+ 		/* Get direction */
+@@ -7349,7 +7382,8 @@ void SARDraw(sar_core_struct *core_ptr)
+ 		distance = (float)SFMHypot2(
+ 		    pos->x - dc->camera_pos.x, pos->y - dc->camera_pos.y
+ 		);
+-		if(distance > obj_ptr->range)
++		if((distance > obj_ptr->range) ||
++		   SARObjCulled(dc, obj_ptr, pos))
+ 		    break;
+ 
+ 		/* Is camera above and object below lowest cloud layer? */
+@@ -7413,7 +7447,8 @@ void SARDraw(sar_core_struct *core_ptr)
+ 		distance = (float)SFMHypot2(
+ 		    pos->x - dc->camera_pos.x, pos->y - dc->camera_pos.y
+ 		);
+-		if(distance > obj_ptr->range)
++		if((distance > obj_ptr->range) ||
++		   SARObjCulled(dc, obj_ptr, pos))
+ 		    break;
+ 
+ 		/* Is camera above and object below lowest cloud layer? */
+diff --git a/src/sarmenubuild.c b/src/sarmenubuild.c
+index 353e042..2b41a89 100644
+--- a/src/sarmenubuild.c
++++ b/src/sarmenubuild.c
+@@ -243,6 +243,7 @@ static int SARMenuBuildStandardButton(
+ 	    button_ptr = (sar_menu_button_struct *)menu->object[n];
+ 	    button_ptr->sensitive = sensitive;
+ 	    button_ptr->offset_x = (int)((bw / 2.0) - (w / 2.0));
++	    button_ptr->hit_width = w;
+ 	}
+ 
+ 	return(n);
+@@ -317,6 +318,7 @@ static int SARMenuBuildOptionsButton(
+ 	    button_ptr = (sar_menu_button_struct *)menu->object[n];
+ 	    button_ptr->sensitive = sensitive;
+ 	    button_ptr->offset_x = (int)((bw / 2.0) - (w / 2.0));
++	    button_ptr->hit_width = w;
+ 	}
+ 
+ 	return(n);
