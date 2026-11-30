@@ -64,7 +64,7 @@ $ESUDO mount "$controlfolder/libs/${godot_runtime}.squashfs" "${godot_dir}"
 
 cd $GAMEDIR
 $GPTOKEYB "$godot_executable" -c "$GAMEDIR/$gptk_filename" &
-
+pm_platform_helper "$godot_dir/$godot_executable"
 
 $ESUDO env $weston_dir/westonwrap.sh headless noop kiosk crusty_x11egl \
 LD_PRELOAD= XDG_DATA_HOME=$CONFDIR $godot_dir/$godot_executable \
