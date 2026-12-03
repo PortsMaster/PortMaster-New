@@ -45,5 +45,4 @@ unset SDL_VIDEO_GL_DRIVER SDL_VIDEO_EGL_DRIVER
 $GPTOKEYB2 "$BINARY" > /dev/null 2>&1 &
 pm_platform_helper "$GAMEDIR/$BINARY"
 "./$BINARY" --data-root "$GAMEDIR/gamedata" --save-root "$GAMEDIR/saves"
-status=$?
 pm_finish
