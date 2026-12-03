@@ -19,7 +19,7 @@ get_controls
 GAMEDIR="/$directory/ports/dtrk"
 CONFDIR="$GAMEDIR/userdata"
 mkdir -p "$CONFDIR"
-cd "$GAMEDIR" || exit 1
+cd "$GAMEDIR"
 
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
@@ -51,6 +51,7 @@ fi
 
 $ESUDO chmod +x "$GAMEDIR/d-trk" || exit 1
 
+$GPTOKEYB "d-trk" &
 pm_platform_helper "$GAMEDIR/d-trk"
 "$GAMEDIR/d-trk"
 
