@@ -30,7 +30,7 @@ if [ -f "$GAMEDIR/gamedata/HC_EP1.exe" ] && [ ! -f "$GAMEDIR/Game.rgss3a" ] && [
   pm_message "Extracting HC_EP1.exe, this may take a few minutes..." --title "Please wait"
 fi
 
-if ! bash "$GAMEDIR/install-game.sh" "$DEVICE_ARCH"; then
+if ! bash "$GAMEDIR/install-game" "$DEVICE_ARCH"; then
   pm_show_error "Game extraction failed. See log.txt; HC_EP1.exe was kept." --title "Extraction failed"
   exit 1
 fi
