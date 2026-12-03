@@ -47,4 +47,3 @@ pm_platform_helper "$GAMEDIR/$BINARY"
 "./$BINARY" --data-root "$GAMEDIR/gamedata" --save-root "$GAMEDIR/saves"
 status=$?
 pm_finish
-exit "$status"
