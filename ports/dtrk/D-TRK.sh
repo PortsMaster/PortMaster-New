@@ -24,25 +24,34 @@ cd "$GAMEDIR" || exit 1
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
 export DTRK_DATA="$CONFDIR"
-# PortMaster's gamecontrollerdb maps a/b/x/y to printed Nintendo labels;
-# D-TRK expects SDL's positional mapping (south=B, east=A, west=Y, north=X).
-export SDL_GAMECONTROLLERCONFIG=$(printf '%s\n' "$sdl_controllerconfig" | sed -E \
-  -e 's/,a:/,_PM_B:/g' -e 's/,b:/,a:/g' -e 's/,_PM_B:/,b:/g' \
-  -e 's/,x:/,_PM_Y:/g' -e 's/,y:/,x:/g' -e 's/,_PM_Y:/,y:/g')
 
-# Auto-select standard Linux battery sysfs when AXP2202 is not present.
+# Swap a/b and x/y from PortMaster's printed-Nintendo db to SDL's positional layout.
+swap_abxy() {
+  sed -E \
+    -e 's/,a:/,_PM_B:/g' -e 's/,b:/,a:/g' -e 's/,_PM_B:/,b:/g' \
+    -e 's/,x:/,_PM_Y:/g' -e 's/,y:/,x:/g' -e 's/,_PM_Y:/,y:/g'
+}
+
+if [ -n "${SDL_GAMECONTROLLERCONFIG_FILE:-}" ] && [ -f "$SDL_GAMECONTROLLERCONFIG_FILE" ]; then
+  swap_abxy < "$SDL_GAMECONTROLLERCONFIG_FILE" > "$GAMEDIR/gamecontrollerdb.txt"
+  export SDL_GAMECONTROLLERCONFIG_FILE="$GAMEDIR/gamecontrollerdb.txt"
+else
+  export SDL_GAMECONTROLLERCONFIG=$(printf '%s\n' "$sdl_controllerconfig" | swap_abxy)
+fi
+
+# Select generic /sys/class/power_supply/battery sysfs readout when AXP2202 is absent.
 if [ -z "${DTRK_DEVICE:-}" ] && [ -d /sys/class/power_supply/battery ] && [ ! -d /sys/class/power_supply/axp2202-battery ]; then
   export DTRK_DEVICE=rg351v
 fi
 
-# Enable sharp 640x480 text on native 640x480 panels (e.g. RG351V, RG35XXSP, R36S).
+# Use native 640x480 text raster on 640x480 displays.
 if [ "${DISPLAY_WIDTH:-0}" = "640" ] && [ "${DISPLAY_HEIGHT:-0}" = "480" ]; then
-  export DTRK_SP_NATIVE_TEXT="${DTRK_SP_NATIVE_TEXT:-1}"
+  export DTRK_SP_NATIVE_TEXT=1
 fi
 
 $ESUDO chmod +x "$GAMEDIR/d-trk" || exit 1
 
-command -v pm_platform_helper >/dev/null 2>&1 && pm_platform_helper "$GAMEDIR/d-trk"
-"$GAMEDIR/d-trk" "$@"
+pm_platform_helper "$GAMEDIR/d-trk"
+"$GAMEDIR/d-trk"
 
 pm_finish
