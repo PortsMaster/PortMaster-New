@@ -8,6 +8,16 @@
 - [ ] I wrote and understand this script/patch myself, or clearly marked which parts came from an AI assistant and reviewed them
 - [ ] I can explain every non-standard line in my launch script
 
+## Source
+
+This port is (tick one):
+- [ ] An open-source game or engine, or the owner released the source code
+- [ ] A clean-room reimplementation
+- [ ] A static recompilation built from the player's own copy, on the device or the player's computer (no prebuilt recompiled binary)
+
+- [ ] The package contains no commercial game data, leaked code or console keys
+- [ ] I read [AGENTS.md](../AGENTS.md) "What may be ported" and this port meets it
+
 ## Submission Requirements
 
 ### CFW Tests
@@ -21,7 +31,6 @@ Ensure your game has been tested on all major CFWs:
 -> [ ] Libmali
 -> [ ] Panfrost
 -> [ ] Adreno (Optional)
-- [ ] Other (add here)
 
 ### Resolution Tests
 Test all major resolutions:
