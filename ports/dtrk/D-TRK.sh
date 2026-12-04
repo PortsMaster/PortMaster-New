@@ -54,8 +54,22 @@ fi
 
 $ESUDO chmod +x "$GAMEDIR/d-trk" || exit 1
 
+# Avoid Sway async-tearing scanout corruption on ROCKNIX libmali devices.
+SWAY_TEARING_OUT=""
+if [ -n "${SWAYSOCK:-}" ] && command -v swaymsg >/dev/null 2>&1 && [ -e /dev/mali0 ]; then
+  SWAY_TEARING_OUT=$(swaymsg -t get_outputs 2>/dev/null | awk -F'"' '/"name":/ {n=$4} /"allow_tearing": true/ {print n; exit}')
+  if [ -n "$SWAY_TEARING_OUT" ]; then
+    swaymsg "output $SWAY_TEARING_OUT allow_tearing no" >/dev/null 2>&1 || true
+  fi
+  swaymsg "seat * hide_cursor 1000" >/dev/null 2>&1 || true
+fi
+
 $GPTOKEYB "d-trk" &
 pm_platform_helper "$GAMEDIR/d-trk"
 "$GAMEDIR/d-trk"
+
+if [ -n "$SWAY_TEARING_OUT" ]; then
+  swaymsg "output $SWAY_TEARING_OUT allow_tearing yes" >/dev/null 2>&1 || true
+fi
 
 pm_finish
