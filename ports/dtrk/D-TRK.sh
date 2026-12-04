@@ -35,7 +35,10 @@ swap_abxy() {
 if [ -n "${SDL_GAMECONTROLLERCONFIG_FILE:-}" ] && [ -f "$SDL_GAMECONTROLLERCONFIG_FILE" ]; then
   swap_abxy < "$SDL_GAMECONTROLLERCONFIG_FILE" > "$GAMEDIR/gamecontrollerdb.txt"
   export SDL_GAMECONTROLLERCONFIG_FILE="$GAMEDIR/gamecontrollerdb.txt"
-else
+fi
+if [ -n "${SDL_GAMECONTROLLERCONFIG:-}" ]; then
+  export SDL_GAMECONTROLLERCONFIG=$(printf '%s\n' "$SDL_GAMECONTROLLERCONFIG" | swap_abxy)
+elif [ -z "${SDL_GAMECONTROLLERCONFIG_FILE:-}" ] && [ -n "${sdl_controllerconfig:-}" ]; then
   export SDL_GAMECONTROLLERCONFIG=$(printf '%s\n' "$sdl_controllerconfig" | swap_abxy)
 fi
 
