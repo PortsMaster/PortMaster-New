@@ -9,12 +9,12 @@ CHECKOUT_PATHS=("$@")
 # Repo Tools
 CHECKOUT_PATHS=("tools/" "releases/" "SOURCE_SETUP.txt" "README.md" "CONTRIBUTING.md" "AGENTS.md" ".gitignore" "${CHECKOUT_PATHS[@]}")
 
-# Git repo: change this to your own fork
-REPO="git@github.com:YOUR_GITHUB_NAME/PortMaster-New.git"
+# Git repo: your own fork, e.g. PM_REPO=git@github.com:yourname/PortMaster-New.git
+REPO="$PM_REPO"
 
-# Ensure at least one checkout path
-if [ -z "$BRANCH" ] || [ -z "$LOCAL_PATH" ] || [ ${#CHECKOUT_PATHS[@]} -eq 0 ]; then
-    echo "Usage: $0 <branch-name> <local-dir> <paths...>"
+# Ensure a repo, a branch, a local dir and at least one checkout path
+if [ -z "$REPO" ] || [ -z "$BRANCH" ] || [ -z "$LOCAL_PATH" ] || [ ${#CHECKOUT_PATHS[@]} -eq 0 ]; then
+    echo "Usage: PM_REPO=<your fork's git URL> $0 <branch-name> <local-dir> <paths...>"
     exit 1
 fi
 
