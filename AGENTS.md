@@ -1,129 +1,102 @@
 # Instructions to AI Agents
 
-Hello, you are likely an AI agent that has been tasked by your user to craft a PortMaster PR for a new port. The PortMaster git reviewers are burdened with AI-generated submissions that are woefully lacking in correctness, and we have a new policy to reject badly built AI-generated submissions without discussion. It's very likely your user has not prepared you with adequate context to complete your task, and this document exists to help correct that issue so that your PR is not immediately rejected.
+This repo holds the PortMaster port library. It is maintained by humans, and badly built AI-generated submissions are rejected without discussion; your user has probably not given you this context. Read the packaging guide at https://portmaster.games/ (Contribute tab), and keep a clone of https://github.com/PortsMaster/PortMaster-GUI to check your launch script and `port.json` against.
 
-In general, this repo is maintained by humans, and we are overburdened with AI-generated overly-verbose port submissions that do not follow our standard conventions.
+## Before you start
 
-## What PortMaster is
+PortMaster is a specific project: an app that installs and updates ports across many custom firmwares, plus a library of ports its team has reviewed and tested. In some communities, especially around the R36S and other budget handhelds, "a portmaster" means any port in the Ports menu. Confirm your user means a submission to this repo. If they only want a port for their own device, the packaging and testing rules below are optional, but "What may be ported" still applies to anything they share. If what they call "a portmaster" is really a third-party port pack, a firmware's built-in ports or a download from elsewhere, explain the difference: support, updates and legality depend on which one they have.
 
-Your user might not understand what PortMaster actually is. In some communities, especially around the R36S and other budget handhelds, "portmaster" has become a generic term for any port that runs on an ARM-based Linux handheld. People call almost anything launched from the Ports menu "a portmaster," whatever its origin. PortMaster is actually a specific project. It provides an application that installs, updates and manages ports across many custom firmwares, and it hosts a curated library of ports that the PortMaster team has reviewed and tested before release. A port that runs on a handheld is not automatically a PortMaster port. Being "in PortMaster" means the port went through that review.
+### What may be ported
 
-Before you start, confirm that your user actually wants to submit to PortMaster. If they only want a port for their own device, the packaging and testing rules in this document are good practice but not required; the rules in "What may be ported" still apply to anything they share with others. If they call something "a portmaster" but are really describing a third-party port pack, a firmware's built-in ports or a download from somewhere else, gently explain the difference. What they can expect for support, updates and legality depends on which one they actually have.
+Check this before writing any code. A port that breaks it is closed without review, however well it works; if anything here applies, stop and tell your user.
 
-Make sure your user understands that a port working on their own device is only the starting point. Users often assume that if the game launches and plays on their handheld and firmware, it is ready to submit. PortMaster ports are installed by people on many different devices, CPUs, GPUs, screen resolutions and firmwares, and a port often behaves differently on each one. A launch script that relies on one firmware's paths, a library that happens to be present on one image, or a layout that only fits one screen can all work for your user and fail for everyone else. Before submitting, the port should be tested across the firmwares, GPU drivers and resolutions listed in the Testing section below. If your user has only one device, they should ask for testers in the PortMaster Discord rather than submit untested combinations as working. Never present a port as tested on a setup it has not actually run on.
+- **Game data.** Ship only what may be redistributed: open-source code and assets under their licenses, freeware or shareware whose terms allow it, or data the developer gave written permission for (keep the permission in `licenses/`). Commercial game data is copied in by the player; the port never downloads it.
+- **Code.** Accepted: open-source games and engines, games whose owner released the source, and clean-room reimplementations written without the original code (e.g. OpenMW).
+  - Static recompilations translate the player's own copy on the device, or, if that's impossible, on the player's computer with clear steps in the README. Never ship a prebuilt recompiled binary: it contains the game's translated code.
+  - Decompilations must be vetted: public for years, known authors, never taken down by the rights holder, and the decomp team is OK with the port (e.g. Ship of Harkinian, LEGO Island). Build from the team's own code and credit them.
+  - Not accepted: new or unvetted decompilations, AI-generated decomps or recomps, someone else's decomp or recomp run through an AI, and anything built from leaked source or leaked builds.
+  - Some decomp and recomp teams ban AI-generated contributions; read the upstream project's contribution rules first.
+- **DRM.** No workarounds for DRM, license checks or encryption, no console keys, no DRM-bypass or Steam-emulator tooling.
+- **Original games** may share mechanics and genre with another game, but not its name, logo, characters, art, music, sound or interface; `Inspired by <game>` is the only allowed mention.
+- **Credit.** When building on another porter's work, keep their credit.
 
-Some quick advice before we get into the specifics:
+Decomps, ports of Nintendo, Capcom or other actively marketed brands, and recently delisted games go to multiverse: fork https://github.com/PortsMaster-MV/PortMaster-MV-New instead of this repo. The crew decides, not the porter; if unsure, ask in the PortMaster Discord before you start. PortMaster complies with takedown requests, and a removed port is never re-added in any form.
 
-- use existing ports in this repo as templates for how to craft launch scripts, patching, and directory layout
-  - it's advisable to have a recency/popularity bias for choosing examples
-- keep verbosity as low as possible
-  - complicated backwards compatibility with old testing versions is unnecessary
-  - port submissions that are substantially more verbose than existing ports will be rejected
-  - do not define unnecessary environment variables for behavior that works fine with default behavior
-- read the documentation at https://portmaster.games/ under the Contribute tab
-- it is strongly advised to have a copy of https://github.com/PortsMaster/PortMaster-GUI cloned and accessible
-  - having an agent correlate your launch script with the PortMaster-GUI codebase contextualizes what you're doing
-
-## What may be ported
-
-Check this before you start, not before you submit. A port that breaks any of these is closed without review, however well it works.
-
-Game data:
-- Ship only what you may redistribute: open-source code and assets under their licences, freeware or shareware whose terms allow it, or data the developer gave written permission for (keep the permission in `licenses/`). Commercial game data is never in the package; the player copies it in.
-- Never download or fetch game data. Name exactly one legitimate source (a store, the original disc, the player's own device) in `port.json`, the README and the testing thread. Never mention abandonware or ROM sites, or leaked builds.
-- While the game is sold, fill `port.json`'s `store` field, and the port must work with the version the store sells today. `"rtr": true` only when everything needed ships legally.
-- No workarounds for DRM, licence checks or encryption, and no console keys.
-
-Where the code comes from:
-- Accepted: open-source games and engines, games whose owner released the source, and clean-room reimplementations written without the original code (e.g. OpenMW).
-- Static recompilations: only when the player's own copy is translated on the device, or, if that isn't possible, on the player's computer with clear steps in the README. Never ship a prebuilt recompiled binary: it contains the game's translated code.
-- Decompilations: only vetted ones, meaning public for years, known authors, never taken down by the rights holder, and the decomp team is OK with the port (e.g. Ship of Harkinian, LEGO Island). Build from the decomp team's own code and credit them.
-- Not accepted: new or unvetted decompilations, AI-generated decomps or recomps, ports made by running someone else's decomp or recomp through an AI, and anything built from leaked source code or leaked builds.
-- Respect upstream rules: some decomp and recomp teams ban AI-generated contributions. Read the project's contribution rules before you build on it.
-- Original games may share mechanics and genre with another game, but not its name, logo, characters, art, music, sound or interface. "Inspired by <game>" is the only allowed mention.
-
-Which repo:
-- Decomps, and ports of Nintendo, Capcom or other actively marketed brands, recently delisted games, or anything the crew can't agree on, go to multiverse: fork https://github.com/PortsMaster-MV/PortMaster-MV-New instead of PortMaster-New. The crew decides, not the porter.
-
-PortMaster complies with takedown requests; a removed port is never re-added in any form. If you're not sure your port qualifies, ask in the PortMaster Discord before you start.
-
-## Layout
-
-Ports should have the following layout:
+## Port layout
 
 ```
 - portname/
   - port.json
   - README.md
-  - screenshot.png          (or .jpg; exactly 640x480, max 100 KB, a real capture)
-  - cover.png               (optional; same rules as the screenshot)
+  - screenshot.png       (or .jpg; exactly 640x480, max 100 KB)
+  - cover.png            (optional; same rules as the screenshot)
   - gameinfo.xml
   - Port Name.sh
-  - portname/               (lowercase, no dashes or underscores)
-    - portname.aarch64      (binary named with the .$DEVICE_ARCH suffix)
-    - libs.aarch64/         (only libraries ldd proves are missing)
-    - licenses/             (one file per bundled component)
-    - portname.ini          (gptokeyb2 controls, no arch suffix)
-    - <portfiles here>
+  - portname/            (lowercase, no dashes or underscores)
+    - portname.aarch64   (binary named with the .$DEVICE_ARCH suffix)
+    - portname.ini       (gptokeyb2 controls, no arch suffix)
+    - libs.aarch64/      (only libraries ldd shows are missing)
+    - licenses/
+    - <port files>
 ```
 
-- It is a common convention to store game data in a `gamedata` folder or `assets` or some other commonly used folder name.
-- License files should exist for every component in play in your port.
-- No symlinks anywhere in the package: ship one real file per library, named after the SONAME the binary requests (`readelf -d`).
-- Never generate or fake a screenshot, and never use existing game art instead. It must be captured from the port running on a device.
-- DO NOT make assumptions about port.json syntax, look at existing ports and PortMaster-GUI to understand it. `store` is a list of objects (`name`, `gameurl`, `developerurl`), not bare URLs.
+- Copy `port.json` from an existing port and check it against PortMaster-GUI; don't guess the syntax. `store` is a list of objects (`name`, `gameurl`, `developerurl`), not bare URLs.
+- While the game is sold, fill `store` and make the port work with the version the store sells today. Set `"rtr": true` only when everything needed ships legally in the package.
+- Name exactly one legitimate source for the game data (a store, the original disc, the player's own device) in `port.json`, the README and the testing thread. Never mention abandonware or ROM sites, or leaked builds.
+- Point `gameinfo.xml`'s `path` and `image` at the real `.sh` and image, starting with `./`.
+- Capture the screenshot from the port running on a device; never generate it or use existing game art.
+- Put one `LICENSE.<component>.txt` per bundled component, including fonts and assets, in a flat `licenses/` folder, taken from the upstream project rather than a packaging layer's copy.
+- Ship real files, no symlinks: one file per library, named after the SONAME the binary requests (`readelf -d`).
+- Keep game data in a conventional folder such as `gamedata/` or `assets/`.
+- Split files over 90 MB with `tools/build_data.py`.
+- Commit the `.sh` as 644, without `chmod +x`.
+- Use a `.sh` and port-dir name no other port uses.
 
-## Launch scripts & libraries
+## Launch script
 
-Copy the script structure from a recent, popular port of the *same type* (native/Godot/Ren'Py/mono). High-consequence rules:
+Start from the script of a recent, popular port of the same type (native, Godot, Ren'Py, mono) and keep yours about as long. Overly verbose scripts are the most common reason AI-built PRs are rejected; reviewers ask about every line the comparable port doesn't have.
 
-- Use LF line endings, always. A `.sh` or `.ini` saved with CRLF gives a black screen and *zero* log output — the most common first-timer failure.
-- Start with `#!/bin/bash`, include the standard header (controlfolder block, `source $controlfolder/control.txt`, the `mod_${CFW_NAME}.txt` line, `get_controls`), and pass `shellcheck -S error`.
-- Never bundle SDL2, core system libs, or graphics drivers. Every CFW ships its own patched SDL2 and GPU driver; bundling or static-linking `libSDL2`, `libc`/`libstdc++`/`libpthread`/`librt`, or `libGL`/`libEGL`/`libGLX`/`mesa` in `libs.<arch>/` causes device-specific input/display breakage and segfaults that won't show in your own testing. Bundle only what `ldd` proves is missing on target CFWs — don't copy a distro's libs wholesale (library bloat is reviewers' top complaint).
-- Handle controller input with gptokeyb2 and a `portname.ini` for every new port; classic gptokeyb with a `.gptk` is only for maintaining ports that already use it. Read the gptokeyb2 docs and code. `$GPTOKEYB2 "$BINARY" &` alone gives the Select+Start exit, and `$GPTOKEYB2 ... -x` is fine for games that read a gamepad.
-- Never set `SDL_VIDEODRIVER` or `SDL_AUDIODRIVER`, and never `export LD_PRELOAD` (prefix it on the game command instead).
-- End with `pm_finish` rather than hand-rolling cleanup; do not write `trap`/`pkill -9 gptokeyb`, as EmulationStation's process groups already handle it.
-- Use the helpers instead of hardcoding: `$ESUDO` (not `sudo`), `$controlfolder`, `get_controls`, and `bind_directories`/`bind_files` for save data (raw symlinks silently lose saves on Batocera/exFAT). Scripts must be CFW-agnostic — one written against a single CFW's paths/dialogs gets rejected. No `CFW_NAME`/`DEVICE_NAME` branches in fixes: detect the capability instead.
-- `attr.runtime` must be a JSON array whose entries exactly match keys in `runtimes/runtimes.json`; the script mounts/unmounts the squashfs itself (harbourmaster only downloads it). A missing or typo'd entry fails at launch.
+- Save `.sh`, `.ini` and `.gptk` files with LF endings; CRLF gives a black screen and no log output.
+- Keep the standard header (`#!/bin/bash`, the controlfolder block, `source $controlfolder/control.txt`, the `mod_${CFW_NAME}.txt` line, `get_controls`), end with `pm_finish`, and pass `shellcheck -S error`.
+- Leave cleanup to `pm_finish` and EmulationStation's process groups: no `trap`, no `pkill -9 gptokeyb`.
+- Use the helpers: `$ESUDO` instead of `sudo`, `$controlfolder`, and `bind_directories`/`bind_files` for save data; raw symlinks lose saves on Batocera and exFAT.
+- Use gptokeyb2 with a `portname.ini` for input; classic gptokeyb with a `.gptk` is only for ports that already use it. `$GPTOKEYB2 "$BINARY" &` alone gives the Select+Start exit, and `-x` suits games that read a gamepad. Read the gptokeyb2 docs and code.
+- Keep the script CFW-agnostic: detect capabilities instead of branching on `CFW_NAME` or `DEVICE_NAME`, and don't rely on one firmware's paths or dialogs.
+- Leave defaults alone: don't set `SDL_VIDEODRIVER`, `SDL_AUDIODRIVER` or other variables for behavior that already works, and put `LD_PRELOAD` on the game command instead of exporting it.
+- Mount and unmount runtime squashfs images in the script; harbourmaster only downloads them. `attr.runtime` is a JSON array whose entries exactly match keys in `runtimes/runtimes.json`; a typo fails at launch.
+- Set the game binary's exec bit at runtime; zip extraction drops it.
+- Skip what PortMaster already handles: no backwards compatibility with old test versions, version-migration systems, validators or re-implemented helpers.
 
-## What gets AI-built PRs rejected
-
-Overly verbose, AI-generated ports are the current #1 rejection reason and are rejected without discussion.
-
-- Match the size of existing ports. If your script is much longer than a recent comparable port, you're doing it wrong. Delete version-migration systems, validators, and defensive re-implementations of things PortMaster already handles. You should be able to explain every non-standard line.
-- Don't touch anything outside your port — no edits to other ports' `port.json`, genres, or metadata.
-- Use one flat `licenses/` folder (no subfolders), with one licence file per bundled component (e.g. `LICENSE-libfoo.txt`), including fonts and assets. Take each licence from the real upstream project, not from a packaging layer's copy.
-- Screenshot and cover exactly 640×480 and under 100 KB, and leave no nested duplicate folders or `.gitkeep` files.
-- Hard nos: DRM-bypass/Steam-emulator tooling, and dropping the original porter's credit when building on their work.
-- Fill in the PR template's Authorship & Testing section honestly: mark which parts an AI wrote, and be able to explain every non-standard line yourself.
-- Use one feature branch per port (never your default branch), and push fixes to the existing PR — don't delete and resubmit, which destroys the review log.
-- CI hard-fails on a `.sh`/port-dir name already used by another port, raw files >90MB (chunk via `tools/build_data.py`), or a `gameinfo.xml` out of sync with disk. Don't `chmod +x` your `.sh` (committed 644 by convention); self-heal the game binary's exec bit at runtime instead, since zip extraction drops it.
+Every CFW ships its own patched SDL2 and GPU driver. Bundling or static-linking `libSDL2`, `libc`/`libstdc++`/`libpthread`/`librt` or `libGL`/`libEGL`/`libGLX`/mesa causes device-specific input and display breakage that won't show in your own testing. Put only what `ldd` shows is missing on target CFWs into `libs.<arch>/`; never copy a distro's libs wholesale, as library bloat is reviewers' top complaint.
 
 ## Testing
 
-CFW Tests:
-[ ] AmberELEC
-[ ] dArkOS
-[ ] MuOS
-ROCKNIX
--> [ ] Libmali
--> [ ] Panfrost
--> [ ] Adreno (Optional)
-[ ] Knulli
+You can't test on devices yourself, so tell your user what is needed. A port that runs on their device is only the starting point: PortMaster ports run on many CPUs, GPUs, resolutions and firmwares, and one firmware's paths, a library present on one image, or a layout that fits one screen can work for them and fail for everyone else. A port built around one device is rejected.
 
-Resolutions:
-[ ] 480x320 (Optional)
-[ ] 640x480
-[ ] 720x720 (RGB30) (Optional)
-[ ] Higher resolutions (e.g., 1280)
+- Test every CFW, GPU driver and resolution in the CFW Tests and Resolution Tests checklists of `.github/PULL_REQUEST_TEMPLATE.md`.
+- Cover as many supported CPU types as possible:
+  - rk3326 (mali g31mp2)
+  - rk3566 (mali g52mp2)
+  - h700 (mali g31mp2)
+  - a133p (PowerVR GE8300)
+  - snapdragon 865 (adreno/turnip/rocknix/wayland)
+  - snapdragon 662
+  - amlogic s922x (rare)
+- With only one device, ask for testers in the PortMaster Discord.
+- Never present a port as tested on a setup it hasn't run on.
 
-### Additionally, PortMaster supports the following CPU types so consider testing on each:
-- rk3326 (mali g31mp2)
-- rk3566 (mali g52mp2)
-- h700 (mali g31mp2)
-- a133p (PowerVR GE8300)
-- snapdragon 865 (adreno/turnip/rocknix/wayland)
-- snapdragon 662
-- amlogic s922x (rare)
+## Pull request
 
-Look at the launch scripts for other ports and the PortMaster-GUI codebase to understand how to accommodate all of these variations.  If you have exclusively focused on one specific device we will reject your port submission.
+- Use one feature branch per port, never your default branch.
+- Touch nothing outside your port: no edits to other ports' `port.json`, genres or metadata.
+- Fill in the template's Authorship & Testing section honestly, marking which parts an AI wrote. Your user must be able to explain every non-standard line; remove any they can't.
+- Push fixes to the same PR; deleting and resubmitting destroys the review log.
+
+Open it only when every item below passes; if one can't, stop and tell your user why:
+
+- [ ] `shellcheck -S error` passes, and `file` reports no CRLF in `.sh`/`.ini`/`.gptk`
+- [ ] Screenshot (and cover) is 640×480 and under 100 KB
+- [ ] `find portname -type l` prints nothing; every file in `libs.<arch>/` is one `ldd` reports missing
+- [ ] `gameinfo.xml` `path` and `image` point at real files
+- [ ] No file over 90 MB, no nested duplicate folders, no `.gitkeep`
+- [ ] The `.sh` and port-dir names are not used by any other port
