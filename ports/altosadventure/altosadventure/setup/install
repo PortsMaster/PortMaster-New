@@ -1,26 +1,31 @@
 #!/bin/bash
 set -euo pipefail
 
-shopt -s nullglob nocaseglob
 staging=$(mktemp -d .install.XXXXXX)
 trap 'rm -rf -- "$staging"' EXIT
+export TMPDIR="$staging/tmp"
+mkdir -p "$TMPDIR"
 
-bundles=(gamedata/*.apks gamedata/*.xapk)
-if (( ${#bundles[@]} == 1 )) && [[ ! -f gamedata/base.apk ]]; then
-    unzip -q -o -- "${bundles[0]}" base.apk split_config.arm64_v8a.apk -d "$staging"
-    base_apk="$staging/base.apk"
-    split_apk="$staging/split_config.arm64_v8a.apk"
-elif [[ -f gamedata/base.apk && -f gamedata/split_config.arm64_v8a.apk ]]; then
-    base_apk="gamedata/base.apk"
-    split_apk="gamedata/split_config.arm64_v8a.apk"
-else
-    printf '%s\n' 'Place base.apk + split_config.arm64_v8a.apk (or one .apks/.xapk bundle) in gamedata/.' >&2
+inputs=()
+while IFS= read -r f; do
+    base=$(basename "$f")
+    case "$base" in ._* ) continue ;; esac
+    lower=$(printf '%s' "$base" | tr 'A-Z' 'a-z')
+    case "$lower" in
+        *.apk|*.apks|*.xapk|*.apkm|*.aab|*.zip|*.obb) inputs+=("$f") ;;
+    esac
+done < <(find gamedata -maxdepth 6 -type f 2>/dev/null | sort)
+
+if (( ${#inputs[@]} == 0 )); then
+    printf '%s\n' 'Place your APK, split APKs, .apks/.xapk/.apkm bundle, or .obb files in gamedata/.' >&2
     exit 1
 fi
 
-setup/pmu apk "$base_apk" "$split_apk" "$staging/player" --target arm64
+chmod +x setup/pmu 2>/dev/null || true
+setup/pmu apk "${inputs[@]}" "$staging/player" --target arm64
 test -s "$staging/player/base.apk"
 test -s "$staging/player/android_package.json"
 test -s "$staging/player/lib/libunity.so"
 touch "$staging/player/.ready"
-mv -T -- "$staging/player" player
+rm -rf player
+mv "$staging/player" player
