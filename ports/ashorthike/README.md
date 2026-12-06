@@ -4,9 +4,9 @@ Thanks to adamgryu for creating A Short Hike!
 
 ## Installation
 
-1. Extract the ZIP into your ports directory using PortMaster or place the launcher and its folder as you would other muOS ports.
-2. Copy AShortHike_Data from Steam Linux depot 1055543 (Unity 2021.3.45f2) into ashorthike/gamedata/.
-3. Launch A Short Hike and allow several minutes for the first setup. If it fails, see ashorthike/log.txt.
+1. Extract the ZIP into your ports directory using PortMaster or place `A Short Hike.sh` and `ashorthike/` in your ports folder.
+2. Copy the Steam Linux depot 1055543 game files (`AShortHike_Data`, or the entire depot folder) into `ashorthike/gamedata/`.
+3. Launch A Short Hike—the PortMaster patcher screen will show first-time conversion progress (2–5 minutes). On ROCKNIX/Panfrost, the very first launch after conversion also warms the Mesa shader cache for 1–2 minutes before the title screen appears. If setup fails, see `ashorthike/patchlog.txt` (or `ashorthike/log.txt` for runtime).
 
 The archive contains the launcher, setup helpers, donor Unity 2021.3.45f2 ARM64 runtime package, and ARM64 host components. You only supply the Steam game files. No existing PC save is required or imported.
 
@@ -16,9 +16,9 @@ The port uses the standard muOS controller mapping with Xbox glyphs. Use the bot
 
 ## Performance
 
-The initial settings are threaded rendering, a 240-pixel render width and a 30 fps target. To override the launch settings, create an optional ashorthike/port.env with shell exports. The game may label the custom width as ??? (240).
+The initial settings are threaded rendering, a 240-pixel render width, shadows off, and a 30 fps target (cap `UA_FRAME_RATE=30` and `MALLOC_ARENA_MAX=2` are set by default). To override the launch settings, create an optional `ashorthike/port.env` with shell exports. The game may label the custom width as `??? (240)`. Keep zram/swap enabled on 1 GB handhelds, and avoid raising Pixel Width or enabling Shadows on Mali-G31 Panfrost if frame times drop below 30 fps.
 
-The installed port has been exercised on the RG35XX H running muOS. See the licenses directory for runtime components.
+The installed port has been exercised on the RG35XX H running muOS and ROCKNIX (Mainline/Panfrost). See the licenses directory for runtime components.
 
 ## Compile
 
