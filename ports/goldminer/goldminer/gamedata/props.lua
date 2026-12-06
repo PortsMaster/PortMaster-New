@@ -1,6 +1,6 @@
 propsConfig = {
     ['Dynamite'] = {
-        ['description'] = 'After you grabed onto something with your\nclaw, press UP to throw a piece of dynamite\nat it and blow it up.',
+        ['descKey'] = 'desc_Dynamite',
         effect = function(player) player:addDynamite() end,
         getPrice = function(level) return math.random(300) + 1 + level * 2 end,
         ['uiPos'] = {
@@ -57,28 +57,28 @@ propsConfig = {
         --['effectType'] = 'RangeDestroy'
     },
     ['StrengthDrink'] = {
-        ['description'] = 'Strength drink. The Miner will reel up objects\na little faster on the next level.\nThe drink only lasts for one level.',
+        ['descKey'] = 'desc_StrengthDrink',
         effect = function(player) player.hasStrengthDrink = true end,
         getPrice = function(level) return math.random(300) + 100 end,
         --['type'] = 'OnlyNextLevelEffect',
         --['effectType'] = 'StrengthenMiner'
     },
     ['LuckyClover'] = {
-        ['description'] = 'Lucky Clover. This will increase the chances\nof getting something good out of the\ngrab bags onthe next level.\nThis is only good for one level.',
+        ['descKey'] = 'desc_LuckyClover',
         effect = function(player) player.hasLuckyClover = true end,
         getPrice = function(level) return math.random(level * 50) + 1 + level * 2 end,
         --['type'] = 'OnlyNextLevelEffect',
         --['effectType'] = 'QuestionBagMoreWorth'
     },
     ['RockCollectorsBook'] = {
-        ['description'] = 'Rock Collectors book. Rocks will be worth\nthree times as much money on the next level.\nThis is only good for one level.',
+        ['descKey'] = 'desc_RockCollectorsBook',
         effect = function(player) player.hasRockCollectorsBook = true end,
         getPrice = function(level) return math.random(150) + 1 end,
         --['type'] = 'OnlyNextLevelEffect',
         --['effectType'] = 'RockWorth*3'
     },
     ['GemPolish'] = {
-        ['description'] = 'Gem Polish. During the next level gems and\ndiamonds will be worth more money.\nOnly good for one level.',
+        ['descKey'] = 'desc_GemPolish',
         effect = function(player) player.hasGemPolish = true end,
         getPrice = function(level) return math.random(level * 100) + 201 end,
         --['type'] = 'OnlyNextLevelEffect',

@@ -1,3 +1,5 @@
+LANG = 'en'    -- First-run default, overridden by the player's saved choice.
+
 VIRTUAL_WIDTH = 320
 VIRTUAL_HEIGHT = 240
 
@@ -45,4 +47,5 @@ function love.conf(t)
     t.window.borderless = true              -- Remove all border visuals from the window (boolean)
     t.window.resizable = false              -- Let the window be user-resizable (boolean)
     t.window.fullscreen = true              -- Enable fullscreen (boolean)
+    -- t.console = true                        -- Debug only
 end
