@@ -35,10 +35,10 @@ export UA_MAX_DT=0.05
 export UA_POINTER=touch
 export UA_POINTER_BUTTONS=a:left
 
-BINARY="altosadventure.aarch64"
+BINARY="alto.aarch64"
 chmod +x "$GAMEDIR/$BINARY"
 pm_platform_helper "$GAMEDIR/$BINARY"
-$GPTOKEYB2 "$BINARY" &
+$GPTOKEYB2 "$BINARY" -c "./altosadventure.ini" &
 "$GAMEDIR/$BINARY" "$GAMEDIR/player"
 
 pm_finish
