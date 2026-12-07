@@ -6,13 +6,13 @@ Ignition Reloaded is a native C++ reconstruction. Launch **Ignition Reloaded** d
 
 Requires ARM64 and native OpenGL ES 3.1 or newer.
 
-Buy [Ignition on Steam](https://store.steampowered.com/app/577990/Ignition/) and copy its data into
+Ignition is available on [Steam](https://store.steampowered.com/app/577990/Ignition/)
+and [GOG](https://www.gog.com/en/game/ignition). Copy the original game data into
 `ports/ignitionreloaded/gamedata`. Keep `game.gog` if loose `DEFAULT.PSQ` or `TEST.PFM`
-is absent. Original executables are not used or packaged.
+is absent. Original executables are not used or packaged. The setup has been
+verified with Steam data; the GOG installation has not been tested.
 
-**Fun Tracks** and other alternate releases of Ignition are not supported.
-
-From the Steam installation's `ignition` directory, copy these directories with all their contents:
+From the original game-data directory (`ignition` on Steam), copy these directories with all their contents:
 
 ```text
 BALTAZAR/
