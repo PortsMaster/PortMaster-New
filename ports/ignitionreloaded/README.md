@@ -6,11 +6,11 @@ Ignition Reloaded is a native C++ reconstruction. Launch **Ignition Reloaded** d
 
 Requires ARM64 and native OpenGL ES 3.1 or newer.
 
-Buy [Ignition on Steam](https://store.steampowered.com/app/577990/Ignition/), apply
-the original **3dfx Release 3 patch** to your installation, then copy its data into
-`ports/ignitionreloaded/gamedata`. Tested with retail CD as well. Original executables are not used or packaged.
+Buy [Ignition on Steam](https://store.steampowered.com/app/577990/Ignition/) and copy its data into
+`ports/ignitionreloaded/gamedata`. Keep `game.gog` if loose `DEFAULT.PSQ` or `TEST.PFM`
+is absent. Original executables are not used or packaged.
 
-If you want to be specific - from the Steam installation's `ignition` directory, copy these directories with all their contents:
+From the Steam installation's `ignition` directory, copy these directories with all their contents:
 
 ```text
 BALTAZAR/
@@ -22,7 +22,7 @@ LEVELS/
 
 Copy the same directory's `*.PIC`, `*.DAT` and `*.COL` files directly into `gamedata/`.
 
-From the **3dfx Release 3 patch**, copy its `general/` and `levels/` directories
+To enable **GFX OPTIONS → 3DFX PATCH**, optionally copy the original **3dfx Release 3 patch**'s `general/` and `levels/` directories
 into `gamedata/`, preserving all subdirectories and `.tfx` files. On Linux these
 may sit beside the installation's uppercase `GENERAL/` and `LEVELS/` directories. The game
 reads them as one logical tree, preferring lowercase patch paths and falling
