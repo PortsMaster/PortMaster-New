@@ -42,9 +42,7 @@ $GPTOKEYB2 "node" &
 XDG_CACHE_HOME="$GAMEDIR/.cache" \
   "$runtime_dir/bin/pmjs" "$GAMEDIR" \
   --save-root "$GAMEDIR/saves" --asset-cache-root "$GAMEDIR/.cache"
-status=$?
 if [[ "$PM_CAN_MOUNT" != "N" ]]; then
   $ESUDO umount "$runtime_dir"
 fi
 pm_finish
-exit "$status"
