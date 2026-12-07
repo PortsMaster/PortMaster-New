@@ -10,6 +10,8 @@ Buy [Ignition on Steam](https://store.steampowered.com/app/577990/Ignition/) and
 `ports/ignitionreloaded/gamedata`. Keep `game.gog` if loose `DEFAULT.PSQ` or `TEST.PFM`
 is absent. Original executables are not used or packaged.
 
+**Fun Tracks** and other alternate releases of Ignition are not supported.
+
 From the Steam installation's `ignition` directory, copy these directories with all their contents:
 
 ```text
