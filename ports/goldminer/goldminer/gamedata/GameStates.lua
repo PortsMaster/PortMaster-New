@@ -13,11 +13,6 @@ game = {}
 gameOver = {}
 
 local menuEntries = {'menu_start', 'menu_score', 'menu_language'}
-local padMenuKeys = {dpup = 'up', dpdown = 'down', a = 'return', b = 'return', start = 'return', back = 'escape'}
-
-local function controlText(key)
-    return L(key .. (gamepad.active and '_pad' or '_key'))
-end
 
 local function drawPanelMessage(text, x, y)
     if i18n.current == 'zh' then x = math.floor((VIRTUAL_WIDTH - text:getWidth()) / 2) end
@@ -79,15 +74,11 @@ function menu:keypressed(key)
         self.selection = math.max(1, self.selection - 1)
     elseif key == 'down' then
         self.selection = math.min(self:rowCount(), self.selection + 1)
-    elseif key == 'return' or key == 'enter' or key == 'j' or key == 'k' then
+    elseif key == 'return' or key == 'enter' or key == 'k' then
         self:confirm()
-    elseif self.choosingLanguage and (key == 'escape' or key == 'backspace') then
+    elseif self.choosingLanguage and (key == 'space' or key == 'escape' or key == 'backspace') then
         self:closeLanguageList()
     end
-end
-
-function menu:gamepadpressed(joystick, button)
-    if joystick == gamepad.joystick then self:keypressed(padMenuKeys[button]) end
 end
 
 function menu:draw()
@@ -118,12 +109,6 @@ function showHighScore:keypressed(key)
     Gamestate.switch(menu)
 end
 
-function showHighScore.gamepadpressed(self, joystick, button)
-    if joystick == gamepad.joystick then
-        Gamestate.switch(menu)
-    end
-end
-
 function showHighScore:draw()
     push:start()
     -- Draw BG
@@ -145,12 +130,6 @@ function showNewHighScore:keypressed(key)
     Gamestate.switch(menu)
 end
 
-function showNewHighScore.gamepadpressed(self, joystick, button)
-    if joystick == gamepad.joystick then
-        Gamestate.switch(menu)
-    end
-end
-
 function showNewHighScore:draw()
     push:start()
     -- Draw BG
@@ -168,10 +147,15 @@ function showNewHighScore:draw()
     push:finish()
 end
 
+function showNextGoal:init()
+    self.firstInit = true
+end
+
 function showNextGoal:enter()
     -- Set goal text
-    if player.level == 1 then
+    if self.firstInit then 
         self.goalTextContent = L('goal_first')
+        self.firstInit = false
     else 
         self.goalTextContent = L('goal_next')
     end
@@ -298,7 +282,7 @@ function shop:keypressed(key)
     if key == 'space' then
         -- Finish shopping
         self.isPlayerFinishShopping = true
-    elseif key == 'j' or key == 'k' or key == 'return' or key == 'enter' then
+    elseif key == 'k' or key == 'return' or key == 'enter' then
         -- Buy prop
         local prop = self.items[self.selectorIndex]
         if prop  ~= nil and not self.isPlayerFinishShopping then
@@ -322,45 +306,9 @@ function shop:keypressed(key)
             end
         end
     elseif key == 'left' then
-        self.selectorIndex = math.max(1, self.selectorIndex -1)
+        self.selectorIndex = math.max(1, self.selectorIndex -1) 
     elseif key == 'right' then
         self.selectorIndex = math.min(self.selectorIndex + 1, #self.items)
-    end
-end
-
-function shop.gamepadpressed(self, joystick, button)
-    if joystick == gamepad.joystick then
-        if button == 'back' then
-            -- Finish shopping
-            self.isPlayerFinishShopping = true
-        elseif button == 'start' or button == 'a' or button == 'b' then
-            -- Buy prop
-            local prop = self.items[self.selectorIndex]
-            if prop  ~= nil and not self.isPlayerFinishShopping then
-                if player.money >= propsConfig[prop].price then
-                    self.isPlayerBought = true
-                    if sounds['Money']:isPlaying() then
-                        sounds['Money']:stop()
-                    end
-                    sounds['Money']:play()
-                    -- Decrease player's money
-                    player.money = player.money - propsConfig[prop].price
-                    player.money4View = player.money4View - propsConfig[prop].price
-                    -- Take effect
-                    propsConfig[prop].effect(player)
-                    -- Remove
-                    table.remove(self.items, self.selectorIndex)
-                    table.remove(self.selectorInfo, self.selectorIndex)
-                    self.selectorIndex = 1
-                else
-                    self.dialogueKey = 'shop_poor'
-                end
-            end
-        elseif button == 'dpleft' then
-            self.selectorIndex = math.max(1, self.selectorIndex -1)
-        elseif button == 'dpright' then
-            self.selectorIndex = math.min(self.selectorIndex + 1, #self.items)
-        end
     end
 end
 
@@ -398,7 +346,7 @@ function shop:draw()
 
     -- Draw dialogue bubble and texts
     love.graphics.draw(sprites['DialogueBubble'], 25, 70)
-    local dialogue = self.dialogueKey and L(self.dialogueKey) or controlText('shop_hint')
+    local dialogue = self.dialogueKey and L(self.dialogueKey) or L('shop_hint')
     local dialogueText = love.graphics.newText(i18n.fonts.dialogue, {COLOR_BLACK, dialogue})
     love.graphics.draw(dialogueText, 30, 75)
 
@@ -456,12 +404,12 @@ function game:leave()
 end 
 
 function game:keypressed(key)
-    if key == 'down' or key == 'j' or key == 'k' then
+    if key == 'down' or key == 'k' then
         if not hook.isShowBonus and not hook.isGrabing then
             hook.isGrabing = true
             sounds['GrabStart']:play()
         end
-    elseif key == 'up' or key == 'u' or key == 'i' then
+    elseif key == 'up' or key == 'u' then
         player:tryUseDynamite()
     elseif key == 'space' then
         if player:reachGoal()  then
@@ -488,23 +436,6 @@ function game:keypressed(key)
             persistentData.highScore = 0
             persistentData.highLevel = 1
             love.filesystem.remove("savedata.txt")
-        end
-    end
-end
-
-function game.gamepadpressed(self, joystick, button)
-    if joystick == gamepad.joystick then
-        if button == 'dpdown' or button == 'a' or button == 'b' then
-            if not hook.isShowBonus and not hook.isGrabing then
-                hook.isGrabing = true
-                sounds['GrabStart']:play()
-            end
-        elseif button == 'dpup' or button == 'x' or button == 'y' then
-            player:tryUseDynamite()
-        elseif button == 'back' then
-            if player:reachGoal()  then
-                Gamestate.switch(showMadeGoal)
-            end
         end
     end
 end
@@ -571,7 +502,7 @@ function game:draw()
     love.graphics.draw(timeText, 260, rightHudTop + rowHeight)
     love.graphics.draw(levelText, i18n.current == 'zh' and 260 or 250, rightHudTop + 2 * rowHeight)
     if player:reachGoal() then
-        local reachGoalTipText = love.graphics.newText(i18n.fonts.hud, {COLOR_ORANGE, controlText('hud_skip')})
+        local reachGoalTipText = love.graphics.newText(i18n.fonts.hud, {COLOR_ORANGE, L('hud_skip')})
         local tipX = VIRTUAL_WIDTH - 8 - reachGoalTipText:getWidth()
         love.graphics.draw(reachGoalTipText, tipX, rightHudTop)
     end
@@ -621,20 +552,6 @@ function gameOver:keypressed(key)
         Gamestate.switch(showNewHighScore)
     else
         Gamestate.switch(menu)
-    end
-end
-
-function gameOver.gamepadpressed(self, joystick, button)
-    if joystick == gamepad.joystick then
-        if player.money > persistentData.highScore then
-            persistentData.highScore = player.money
-            persistentData.highLevel = player.level
-            serialized = lume.serialize(persistentData)
-            love.filesystem.write("savedata.txt", serialized)
-            Gamestate.switch(showNewHighScore)
-        else
-            Gamestate.switch(menu)
-        end
     end
 end
 

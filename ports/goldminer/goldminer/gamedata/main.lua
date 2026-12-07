@@ -9,8 +9,6 @@ require 'Util'
 require 'GameStates'
 require 'Animation'
 
-gamepad = { }
-
 function love.load()
     -- Get our actual screen size.
     local actualWidth = love.graphics.getWidth()
@@ -21,16 +19,14 @@ function love.load()
 
     -- Set FPS
     tick.framerate = 60
-    -- Initialize our virtual resolution
-    -- If actual size equals virtual size then skip.
+
+    -- Initialize our virtual resolution with pixel perfect scaling
     push:setupScreen(VIRTUAL_WIDTH, VIRTUAL_HEIGHT, actualWidth, actualHeight, {
         vsync = false,
         fullscreen = true,
-        resizable = false
+        resizable = false,
+        pixelperfect = false -- Enable pixel perfect scaling
     })
-
-    -- Hide the mouse cursor
-    love.mouse.setVisible(false)
     
     -- Init fonts
     defaultFont = love.graphics.getFont()
@@ -40,6 +36,7 @@ function love.load()
     gameFont = love.graphics.newFont('fonts/visitor1.ttf', 10)
     i18n.load(uiFont, gameFont, infoFont, LANG)
     gameFontBig = love.graphics.newFont('fonts/Kurland.ttf', 16)
+
     love.graphics.setFont(infoFont)
 
     -- Init Sounds
@@ -60,7 +57,7 @@ function love.load()
         ['MadeGoal'] = love.audio.newSource('audios/made_goal.mp3', 'stream'),
     }
 
-    -- Init backgrounds and sprites
+    -- Init backgrounds and sprites with nearest filter applied
     backgrounds = {
         ['Menu'] = love.graphics.newImage('images/bg_start_menu.png'),
         ['LevelCommonTop'] = love.graphics.newImage('images/bg_top.png'),
@@ -72,6 +69,7 @@ function love.load()
         ['Goal'] = love.graphics.newImage('images/bg_goal.png'),
         ['Shop'] = love.graphics.newImage('images/bg_shop.png')
     }
+
     sprites = {
         -- Entities
         ['MiniGold'] = love.graphics.newImage('images/gold_mini.png'),
@@ -104,8 +102,18 @@ function love.load()
         ['GemPolish'] = love.graphics.newImage('images/gem_polish.png'),
     }
 
+    -- Set filter for each background and sprite to ensure nearest
+    for _, image in pairs(backgrounds) do
+        image:setFilter('nearest', 'nearest')
+    end
+
+    for _, image in pairs(sprites) do
+        image:setFilter('nearest', 'nearest')
+    end
+
     -- Init player's sheet and animations.
     playerSheet = love.graphics.newImage('images/miner_sheet.png')
+    playerSheet:setFilter('nearest', 'nearest') -- Set filter for player sheet
     playerQuads = generateQuads(playerSheet, PLAYER_WIDTH, PLAYER_HEIGHT)
     playerIdleAnimation = Animation {
         frames = {1},
@@ -130,6 +138,7 @@ function love.load()
 
     -- Init shopkeeper's sheet and animations
     shopkeeperSheet = love.graphics.newImage('images/shopkeeper_sheet.png')
+    shopkeeperSheet:setFilter('nearest', 'nearest') -- Set filter for shopkeeper sheet
     shopkeeperQuads = generateQuads(shopkeeperSheet, SHOPKEEPER_WIDTH, SHOPKEEPER_HEIGHT)
     shopkeeperIdleAnimation = Animation {
         frames = {1},
@@ -140,8 +149,9 @@ function love.load()
         interval = 1
     }
 
-    -- Init hook's sheet and animations.
+    -- Init hook's sheet and animations
     hookSheet = love.graphics.newImage('images/hook_sheet.png')
+    hookSheet:setFilter('nearest', 'nearest') -- Set filter for hook sheet
     hookQuads = generateQuads(hookSheet, HOOK_WIDTH, HOOK_HEIGHT)
     hookIdleAnimation = Animation {
         frames = {1},
@@ -156,8 +166,9 @@ function love.load()
         interval = 1
     }
 
-    -- Init mole's sheet and animations.
+    -- Init mole's sheet and animations
     moleSheet = love.graphics.newImage('images/mole_sheet.png')
+    moleSheet:setFilter('nearest', 'nearest') -- Set filter for mole sheet
     moleQuads = generateQuads(moleSheet, MOLE_WIDTH, MOLE_HEIGHT)
     moleIdleAnimation = Animation {
         frames = {1},
@@ -173,6 +184,7 @@ function love.load()
     entityConfig['Mole'].moveAnimation = moleMoveAnimation
 
     moleWithDiamondSheet = love.graphics.newImage('images/mole_with_diamond_sheet.png')
+    moleWithDiamondSheet:setFilter('nearest', 'nearest') -- Set filter for mole with diamond sheet
     moleWithDiamondQuads = generateQuads(moleWithDiamondSheet, MOLE_WIDTH, MOLE_HEIGHT)
     moleWithDiamondIdleAnimation = Animation {
         frames = {1},
@@ -189,6 +201,7 @@ function love.load()
 
     -- Init FXs
     bigGoldFXSheet = love.graphics.newImage('images/gold_big_fx_sheet.png')
+    bigGoldFXSheet:setFilter('nearest', 'nearest') -- Set filter for big gold FX sheet
     bigGoldFXQuads = generateQuads(bigGoldFXSheet, BIG_GOLD_FX_WIDTH, BIG_GOLD_FX_HEIGHT)
     bigGoldFXDefaultAnimation = Animation {
         frames = {1, 2, 3, 4, 5, 6, 7, 8, 9},
@@ -196,6 +209,7 @@ function love.load()
     }
 
     explosiveFXSheet = love.graphics.newImage('images/explosive_fx_sheet.png')
+    explosiveFXSheet:setFilter('nearest', 'nearest') -- Set filter for explosive FX sheet
     explosiveFXQuads = generateQuads(explosiveFXSheet, EXPLOSIVE_FX_WIDTH, EXPLOSIVE_FX_HEIGHT)
     explosiveFXDefaultAnimation = Animation {
         frames = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12},
@@ -203,6 +217,7 @@ function love.load()
     }
 
     biggerExplosiveFXSheet = love.graphics.newImage('images/bigger_explosive_fx_sheet.png')
+    biggerExplosiveFXSheet:setFilter('nearest', 'nearest') -- Set filter for bigger explosive FX sheet
     biggerExplosiveFXQuads = generateQuads(biggerExplosiveFXSheet, BIGGER_EXPLOSIVE_FX_WIDTH, BIGGER_EXPLOSIVE_FX_HEIGHT)
     biggerExplosiveFXDefaultAnimation = Animation {
         frames = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12},
@@ -215,35 +230,4 @@ function love.load()
     -- Init game states.
     Gamestate.registerEvents()
     Gamestate.switch(menu)
-end
-
-function love.keypressed(key)
-    gamepad.active = false
-    -- Quit game
-    if key == 'escape' and not (Gamestate.current() == menu and menu.choosingLanguage) then
-        love.event.quit()
-    end
-end
-
-function love.joystickadded(joystick)
-    print("Joystick added: " .. joystick:getName())
-end
-
-function love.joystickremoved(joystick)
-    print("Joystick removed: " .. joystick:getName())
-end
-
-function love.gamepadpressed(joystick, button)
-    gamepad.active = true
-    if joystick == gamepad.joystick then
-        if button == "guide" then
-            love.event.quit()
-        end
-        return
-    end
-
-    gamepad.joystick = joystick
-    local name = joystick:getName()
-    local index = joystick:getConnectedIndex()
-    print(string.format("Changing active gamepad to #%d '%s'.", index, name))
 end

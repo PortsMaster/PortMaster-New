@@ -19,8 +19,7 @@ get_controls
 # Variables
 GAMEDIR=/$directory/ports/goldminer
 CONFDIR="$GAMEDIR/conf/"
-mkdir -p "$CONFDIR"
-cd "$GAMEDIR"
+cd $GAMEDIR
 
 # Enable logging
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
@@ -33,7 +32,7 @@ export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 source $controlfolder/runtimes/"love_11.5"/love.txt
 
 # Use the love runtime
-$GPTOKEYB "$LOVE_GPTK" &
+$GPTOKEYB "$LOVE_GPTK" -c "./goldminer.gptk"  &
 pm_platform_helper "$LOVE_BINARY"
 $LOVE_RUN "$GAMEDIR/gamedata"
 
