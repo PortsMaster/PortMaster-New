@@ -22,7 +22,7 @@ cd "$GAMEDIR"
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
 if [ ! -f "$GAMEDIR/player/.ready" ]; then
-  export GAMEDIR DEVICE_ARCH controlfolder
+  export GAMEDIR DEVICE_ARCH CFW_NAME DEVICE_NAME controlfolder
   chmod +x "$GAMEDIR/setup/install" 2>/dev/null || true
   if [ -f "$controlfolder/utils/patcher.txt" ]; then
     export PATCHER_FILE="$GAMEDIR/setup/install"
@@ -35,7 +35,16 @@ if [ ! -f "$GAMEDIR/player/.ready" ]; then
     bash "$GAMEDIR/setup/install"
   fi
   if [ ! -f "$GAMEDIR/player/.ready" ]; then
-    pm_show_error "A Short Hike setup failed: place AShortHike_Data from Steam Linux depot 1055543 in ports/ashorthike/gamedata and launch again (ports/ashorthike/ashorthike.md; log: ports/ashorthike/patchlog.txt)."
+    setup_err=""
+    if [ -f "$GAMEDIR/patchlog.txt" ]; then
+      setup_err=$(sed -n 's/^PATCH_FAIL_MSG://p' "$GAMEDIR/patchlog.txt" | tail -n 1 || true)
+    fi
+    if [ -n "$setup_err" ]; then
+      echo "Setup failed: $setup_err"
+      pm_show_error "A Short Hike setup failed: $setup_err (log: ports/ashorthike/patchlog.txt)."
+    else
+      pm_show_error "A Short Hike setup failed: check ports/ashorthike/patchlog.txt and ports/ashorthike/ashorthike.md (requires AShortHike_Data from Steam Linux depot 1055543)."
+    fi
     pm_finish
     exit 1
   fi

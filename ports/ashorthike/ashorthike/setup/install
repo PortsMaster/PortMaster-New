@@ -23,6 +23,7 @@ run_setup() {
     fi
     if [ "$rc" -ne 0 ] && [ "$_FAILED" = 0 ]; then
       echo "PATCH_FAIL_MSG:First-time setup stopped unexpectedly (exit $rc). See ashorthike/patchlog.txt."
+      echo "Setup failed unexpectedly (exit $rc)."
       echo "Patching process failed!"
     fi
   }
@@ -34,6 +35,15 @@ run_setup() {
     if [ -z "$_inh" ] || ! kill -0 "$_inh" 2>/dev/null; then
       echo $$ > /run/muos/idle_game_inhibit && echo "muOS: idle inhibited for setup"
     fi
+  fi
+
+  local arch
+  arch=$(uname -m 2>/dev/null || echo "unknown")
+  echo "=== $(date) A Short Hike setup ==="
+  echo "env: cfw='${CFW_NAME:-unknown}' device='${DEVICE_NAME:-unknown}' arch='$arch' dir='$root'"
+
+  if [ "$arch" != "aarch64" ]; then
+    fail "Unsupported CPU architecture '$arch' (requires 64-bit aarch64)."
   fi
 
   local py=""
@@ -50,12 +60,60 @@ run_setup() {
   fi
   [ -n "$py" ] || fail "python3 is missing on this system (required to patch game assemblies)."
 
-  local glibc_ver free_mb
-  glibc_ver=$(ldd --version 2>&1 | head -n 1 || true)
-  free_mb=$("$py" -c "import shutil; print(shutil.disk_usage('.').free // (1024 * 1024))" 2>/dev/null || echo "")
+  if ! "$py" -c "import hashlib, pathlib, struct, sys" 2>/dev/null; then
+    if [ -d /opt/python/lib ]; then
+      export LD_LIBRARY_PATH="/opt/python/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    fi
+    if ! "$py" -c "import hashlib, pathlib, struct, sys"; then
+      fail "python3 ($py) failed to run or lacks required stdlib modules (hashlib/pathlib/struct)."
+    fi
+  fi
 
-  echo "=== $(date) A Short Hike setup ==="
-  echo "env: arch=$(uname -m) ${glibc_ver:+glibc='$glibc_ver' }python='$py ($($py --version 2>&1 || true))' free=${free_mb:-?}MB"
+  local glibc_ver=""
+  glibc_ver=$("$py" -c "
+import ctypes, ctypes.util
+try:
+    libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6')
+    libc.gnu_get_libc_version.restype = ctypes.c_char_p
+    print(libc.gnu_get_libc_version().decode())
+except Exception:
+    pass
+" 2>/dev/null || true)
+  if [ -z "$glibc_ver" ]; then
+    glibc_ver=$(ldd --version 2>&1 | sed -n '1s/.* \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' || true)
+  fi
+
+  local free_mb=""
+  free_mb=$("$py" -c "import shutil; print(shutil.disk_usage('.').free // (1024 * 1024))" 2>/dev/null || echo "")
+  local fs_type=""
+  fs_type=$("$py" -c "
+import pathlib, sys
+p = str(pathlib.Path(sys.argv[1]).resolve())
+best = ('', '?')
+for line in pathlib.Path('/proc/mounts').read_text().splitlines():
+    parts = line.split()
+    if len(parts) >= 3 and (p == parts[1] or p.startswith(parts[1].rstrip('/') + '/') or parts[1] == '/'):
+        if len(parts[1]) >= len(best[0]):
+            best = (parts[1], parts[2])
+print(best[1])
+" "$root" 2>/dev/null || echo "?")
+  echo "host: glibc='${glibc_ver:-unknown}' min_glibc='2.30' python='$py ($("$py" --version 2>&1 || true))' fs='${fs_type:-?}' free='${free_mb:-?}MB'"
+
+  if [ -n "$glibc_ver" ]; then
+    local glibc_ok=""
+    glibc_ok=$("$py" -c "
+v = tuple(int(x) for x in '$glibc_ver'.split('.')[:2])
+print('1' if v >= (2, 30) else '0')
+" 2>/dev/null || echo "1")
+    if [ "$glibc_ok" = "0" ]; then
+      fail "System glibc $glibc_ver is older than minimum required 2.30. Update CFW before installing."
+    fi
+  fi
+
+  if [[ -n "$free_mb" && "$free_mb" -lt 650 ]]; then
+    fail "Not enough free storage (${free_mb} MB free on ${fs_type:-storage}, need at least 650 MB during setup)."
+  fi
+
   echo "== Step 1/5: Checking Steam game data"
 
   local data=""
@@ -79,7 +137,10 @@ run_setup() {
     fail "Missing Steam data (AShortHike_Data/Managed/Assembly-CSharp.dll not found in ports/ashorthike/gamedata)."
   fi
   if [[ ! -f "$data/Managed/Unity.Addressables.dll" || ! -f "$data/Managed/Unity.InputSystem.dll" ]]; then
-    fail "Incomplete Steam Managed DLLs in $data/Managed (expected Steam Linux depot 1055543)."
+    fail "Incomplete Steam Managed DLLs in $data/Managed (expected Steam Linux depot 1055543 manifest 149383706910377774)."
+  fi
+  if [[ ! -f "$data/globalgamemanagers" ]]; then
+    fail "Incomplete Steam data ($data/globalgamemanagers missing)."
   fi
 
   local mono_etc="$data/MonoBleedingEdge/etc/mono"
@@ -90,13 +151,10 @@ run_setup() {
   fi
   [[ -d "$mono_etc" ]] || fail "Missing MonoBleedingEdge/etc/mono in Steam game files."
 
-  "$py" -c "import hashlib, pathlib, struct, sys" \
-    || fail "python3 stdlib check failed (hashlib/pathlib/struct missing)."
-
-  if [[ -n "$free_mb" && "$free_mb" -lt 650 ]]; then
-    fail "Not enough free space (${free_mb} MB available, need at least 650 MB during setup)."
-  fi
-
+  local req_tool
+  for req_tool in setup/pmu setup/asmpatch setup/convert.json setup/prefer_gamepad.py setup/use_linux_audio_catalog.py; do
+    [[ -f "$root/$req_tool" ]] || fail "Missing setup helper ($req_tool). Reinstall the port ZIP."
+  done
   chmod +x setup/pmu setup/asmpatch 2>/dev/null || true
 
   mkdir -p "$work/patches" "$work/input"
@@ -104,8 +162,9 @@ run_setup() {
     [[ -f "$donor_apk" ]] || fail "Missing Unity 2021.3.45f2 donor APK (donor/donor-2021.3.45f2-il2cpp-arm64.apk)."
     echo "== Step 2/5: Unpacking Unity 2021.3.45f2 Android player"
     player="$work/donor-player"
-    setup/pmu player donor 2021.3.45f2 "$player" --backend il2cpp --abi arm64-v8a --managed --apk "$donor_apk" \
-      || fail "Could not unpack Unity 2021.3.45f2 donor player (see patchlog.txt)."
+    local rc=0
+    setup/pmu player donor 2021.3.45f2 "$player" --backend il2cpp --abi arm64-v8a --managed --apk "$donor_apk" || rc=$?
+    [ "$rc" -eq 0 ] || fail "Could not unpack Unity 2021.3.45f2 donor player (pmu exit $rc; see patchlog.txt)."
   else
     echo "== Step 2/5: Using provided Unity 2021.3.45f2 Android player"
   fi
@@ -118,15 +177,26 @@ run_setup() {
   fi
 
   echo "== Step 3/5: Patching game assemblies"
+  local acs_info ua_info
+  acs_info=$("$py" -c "import hashlib, pathlib, sys; b=pathlib.Path(sys.argv[1]).read_bytes(); print(f'size={len(b)} sha256={hashlib.sha256(b).hexdigest()}')" "$data/Managed/Assembly-CSharp.dll" 2>/dev/null || echo "stat_failed")
+  ua_info=$("$py" -c "import hashlib, pathlib, sys; b=pathlib.Path(sys.argv[1]).read_bytes(); print(f'size={len(b)} sha256={hashlib.sha256(b).hexdigest()}')" "$data/Managed/Unity.Addressables.dll" 2>/dev/null || echo "stat_failed")
+  echo "  Assembly-CSharp.dll: $acs_info"
+  echo "  Unity.Addressables.dll: $ua_info"
+
   echo "  [3a] prefer_gamepad.py"
-  "$py" -u setup/prefer_gamepad.py "$data/Managed/Assembly-CSharp.dll" "$work/patches/Assembly-CSharp.dll" \
-    || fail "Failed patching Assembly-CSharp.dll (wrong Steam build? Requires depot 1055543 manifest 149383706910377774)."
+  local rc=0
+  "$py" -u setup/prefer_gamepad.py "$data/Managed/Assembly-CSharp.dll" "$work/patches/Assembly-CSharp.dll" || rc=$?
+  [ "$rc" -eq 0 ] || fail "Failed patching Assembly-CSharp.dll (exit $rc; requires Steam Linux depot 1055543 manifest 149383706910377774)."
+
   echo "  [3b] use_linux_audio_catalog.py"
-  "$py" -u setup/use_linux_audio_catalog.py "$data/Managed/Unity.Addressables.dll" "$work/patches/Unity.Addressables.dll" \
-    || fail "Failed patching Unity.Addressables.dll (wrong Steam build? Requires depot 1055543 manifest 149383706910377774)."
+  rc=0
+  "$py" -u setup/use_linux_audio_catalog.py "$data/Managed/Unity.Addressables.dll" "$work/patches/Unity.Addressables.dll" || rc=$?
+  [ "$rc" -eq 0 ] || fail "Failed patching Unity.Addressables.dll (exit $rc; requires Steam Linux depot 1055543 manifest 149383706910377774)."
+
   echo "  [3c] asmpatch"
-  setup/asmpatch --only=inputsystem-android --no-optimize "$data/Managed" "$work/input" \
-    || fail "Failed patching Unity.InputSystem.dll (see patchlog.txt)."
+  rc=0
+  setup/asmpatch --only=inputsystem-android --no-optimize "$data/Managed" "$work/input" || rc=$?
+  [ "$rc" -eq 0 ] || fail "Failed patching Unity.InputSystem.dll (asmpatch exit $rc; see patchlog.txt)."
 
   echo "== Step 4/5: Converting shaders and textures"
   if [[ ! -f "$work/.prepared" ]]; then
@@ -141,7 +211,7 @@ run_setup() {
     local j="$work/game/.pmunity.json"
     local n
     n=$(setup/pmu journal-files "$j" 2>/dev/null || echo 0)
-    local rc=0
+    rc=0
     setup/pmu convert "$work/game" --config setup/convert.json || rc=$?
     if [[ "$rc" -eq 0 ]]; then
       break
@@ -149,18 +219,19 @@ run_setup() {
       echo "Conversion interrupted (out of memory?); resuming from journal..."
       continue
     else
-      fail "Converting A Short Hike assets failed (exit $rc; see patchlog.txt)."
+      fail "Converting A Short Hike assets failed (pmu exit $rc; see patchlog.txt)."
     fi
   done
 
   echo "== Step 5/5: Packing and installing player"
+  rc=0
   setup/pmu android-data --src "$work/game" --pkg "$player" --out "$work/android" \
     --zip-dir "$work/player" --name AShortHike --package com.pmunity.ashorthike \
     --mono64 --mono-etc "$mono_etc" --pack all \
     --managed-file "$work/patches/Assembly-CSharp.dll" \
     --managed-file "$work/patches/Unity.Addressables.dll" \
-    --managed-file "$work/input/Unity.InputSystem.dll" \
-    || fail "Packing Android player data failed (is the card full? See patchlog.txt)."
+    --managed-file "$work/input/Unity.InputSystem.dll" || rc=$?
+  [ "$rc" -eq 0 ] || fail "Packing Android player data failed (pmu exit $rc; is the card full? See patchlog.txt)."
 
   mkdir -p "$work/player/lib"
   cp "$playerlibs/libmain.so" "$playerlibs/libunity.so" lib/*.so "$work/player/lib/" \
@@ -175,5 +246,5 @@ run_setup() {
 }
 
 set +e
-( run_setup "$@" ) 2>&1 | tee -a "$GAMEDIR/patchlog.txt"
+( run_setup "$@" ) 2>&1 | tee "$GAMEDIR/patchlog.txt"
 exit "${PIPESTATUS[0]}"
