@@ -2,123 +2,159 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-root=$PWD
+root="$PWD"
 GAMEDIR="${GAMEDIR:-$root}"
 
-exec > >(tee -a "$GAMEDIR/patchlog.txt") 2>&1
+run_setup() {
+  local _FAILED=0
 
-_FAILED=0
-fail() {
+  fail() {
     _FAILED=1
     echo "PATCH_FAIL_MSG:$1"
     echo "Setup failed: $1"
     echo "Patching process failed!"
     exit 1
-}
+  }
 
-on_exit() {
+  on_exit() {
     local rc=$?
-    if [ -f /run/muos/idle_game_inhibit ] && [ "$(cat /run/muos/idle_game_inhibit 2>/dev/null)" = "$$" ]; then
-        rm -f /run/muos/idle_game_inhibit 2>/dev/null || true
+    if [ -f /run/muos/idle_game_inhibit ] && [ "$(cat /run/muos/idle_game_inhibit 2>/dev/null || true)" = "$$" ]; then
+      rm -f /run/muos/idle_game_inhibit 2>/dev/null || true
     fi
     if [ "$rc" -ne 0 ] && [ "$_FAILED" = 0 ]; then
-        echo "PATCH_FAIL_MSG:First-time setup stopped unexpectedly (exit $rc). See ashorthike/patchlog.txt."
-        echo "Patching process failed!"
+      echo "PATCH_FAIL_MSG:First-time setup stopped unexpectedly (exit $rc). See ashorthike/patchlog.txt."
+      echo "Patching process failed!"
     fi
-}
-trap on_exit EXIT
+  }
+  trap on_exit EXIT
 
-if [ -d /run/muos ] && [ -w /run/muos ]; then
+  if [ -d /run/muos ] && [ -w /run/muos ]; then
+    local _inh
     _inh=$(cat /run/muos/idle_game_inhibit 2>/dev/null || true)
     if [ -z "$_inh" ] || ! kill -0 "$_inh" 2>/dev/null; then
-        echo $$ > /run/muos/idle_game_inhibit && echo "muOS: idle inhibited for setup"
+      echo $$ > /run/muos/idle_game_inhibit && echo "muOS: idle inhibited for setup"
     fi
-fi
+  fi
 
-echo "=== $(date) A Short Hike setup ==="
-echo "== Step 1/5: Checking Steam game data"
+  local py=""
+  if command -v python3 >/dev/null 2>&1; then
+    py=$(command -v python3)
+  else
+    local cand
+    for cand in /opt/python/bin/python3 /usr/bin/python3 /usr/local/bin/python3; do
+      if [ -x "$cand" ]; then
+        py="$cand"
+        break
+      fi
+    done
+  fi
+  [ -n "$py" ] || fail "python3 is missing on this system (required to patch game assemblies)."
 
-if [[ -n "${1:-}" ]]; then
+  local glibc_ver free_mb
+  glibc_ver=$(ldd --version 2>&1 | head -n 1 || true)
+  free_mb=$("$py" -c "import shutil; print(shutil.disk_usage('.').free // (1024 * 1024))" 2>/dev/null || echo "")
+
+  echo "=== $(date) A Short Hike setup ==="
+  echo "env: arch=$(uname -m) ${glibc_ver:+glibc='$glibc_ver' }python='$py ($($py --version 2>&1 || true))' free=${free_mb:-?}MB"
+  echo "== Step 1/5: Checking Steam game data"
+
+  local data=""
+  if [[ -n "${1:-}" ]]; then
     data="$1"
-elif [[ -f "$root/gamedata/AShortHike_Data/Managed/Assembly-CSharp.dll" ]]; then
+  elif [[ -f "$root/gamedata/AShortHike_Data/Managed/Assembly-CSharp.dll" ]]; then
     data="$root/gamedata/AShortHike_Data"
-elif [[ -f "$root/gamedata/Managed/Assembly-CSharp.dll" ]]; then
+  elif [[ -f "$root/gamedata/Managed/Assembly-CSharp.dll" ]]; then
     data="$root/gamedata"
-else
+  else
+    local found_asm=""
     found_asm=$(find "$root/gamedata" -maxdepth 4 -path '*/Managed/Assembly-CSharp.dll' -print -quit 2>/dev/null || true)
     data="${found_asm:+$(dirname "$(dirname "$found_asm")")}"
     data="${data:-$root/gamedata/AShortHike_Data}"
-fi
-work="$root/setup/work"
-player="${2:-$root/donor/unity-2021.3.45f2-android-player-arm64}"
-donor_apk="$root/donor/donor-2021.3.45f2-il2cpp-arm64.apk"
+  fi
+  local work="$root/setup/work"
+  local player="${2:-$root/donor/unity-2021.3.45f2-android-player-arm64}"
+  local donor_apk="$root/donor/donor-2021.3.45f2-il2cpp-arm64.apk"
 
-if [[ ! -f "$data/Managed/Assembly-CSharp.dll" ]]; then
+  if [[ ! -f "$data/Managed/Assembly-CSharp.dll" ]]; then
     fail "Missing Steam data (AShortHike_Data/Managed/Assembly-CSharp.dll not found in ports/ashorthike/gamedata)."
-fi
+  fi
+  if [[ ! -f "$data/Managed/Unity.Addressables.dll" || ! -f "$data/Managed/Unity.InputSystem.dll" ]]; then
+    fail "Incomplete Steam Managed DLLs in $data/Managed (expected Steam Linux depot 1055543)."
+  fi
 
-command -v python3 >/dev/null 2>&1 || fail "python3 is missing on this system (required to patch game assemblies)."
-chmod +x setup/pmu setup/asmpatch 2>/dev/null || true
+  local mono_etc="$data/MonoBleedingEdge/etc/mono"
+  if [[ ! -d "$mono_etc" && -d "$root/gamedata/MonoBleedingEdge/etc/mono" ]]; then
+    mono_etc="$root/gamedata/MonoBleedingEdge/etc/mono"
+  elif [[ ! -d "$mono_etc" && -d "$(dirname "$data")/MonoBleedingEdge/etc/mono" ]]; then
+    mono_etc="$(dirname "$data")/MonoBleedingEdge/etc/mono"
+  fi
+  [[ -d "$mono_etc" ]] || fail "Missing MonoBleedingEdge/etc/mono in Steam game files."
 
-mkdir -p "$work/patches" "$work/input"
-if [[ ! -f "$player/player.json" ]]; then
+  "$py" -c "import hashlib, pathlib, struct, sys" \
+    || fail "python3 stdlib check failed (hashlib/pathlib/struct missing)."
+
+  if [[ -n "$free_mb" && "$free_mb" -lt 650 ]]; then
+    fail "Not enough free space (${free_mb} MB available, need at least 650 MB during setup)."
+  fi
+
+  chmod +x setup/pmu setup/asmpatch 2>/dev/null || true
+
+  mkdir -p "$work/patches" "$work/input"
+  if [[ ! -f "$player/player.json" ]]; then
     [[ -f "$donor_apk" ]] || fail "Missing Unity 2021.3.45f2 donor APK (donor/donor-2021.3.45f2-il2cpp-arm64.apk)."
     echo "== Step 2/5: Unpacking Unity 2021.3.45f2 Android player"
     player="$work/donor-player"
     setup/pmu player donor 2021.3.45f2 "$player" --backend il2cpp --abi arm64-v8a --managed --apk "$donor_apk" \
-        || fail "Could not unpack Unity 2021.3.45f2 donor player (see patchlog.txt)."
-else
+      || fail "Could not unpack Unity 2021.3.45f2 donor player (see patchlog.txt)."
+  else
     echo "== Step 2/5: Using provided Unity 2021.3.45f2 Android player"
-fi
+  fi
 
-playerlibs="$player/Variations/il2cpp/Release/Libs/arm64-v8a"
-if [[ ! -f "$player/player.json" ||
-      ! -f "$playerlibs/libunity.so" || ! -f "$playerlibs/libmain.so" ||
-      ! -f "$player/Variations/il2cpp/Managed/UnityEngine.CoreModule.dll" ]]; then
+  local playerlibs="$player/Variations/il2cpp/Release/Libs/arm64-v8a"
+  if [[ ! -f "$player/player.json" ||
+        ! -f "$playerlibs/libunity.so" || ! -f "$playerlibs/libmain.so" ||
+        ! -f "$player/Variations/il2cpp/Managed/UnityEngine.CoreModule.dll" ]]; then
     fail "Incomplete Unity 2021.3.45f2 Android player files."
-fi
+  fi
 
-echo "== Step 3/5: Patching game assemblies"
-python3 setup/prefer_gamepad.py "$data/Managed/Assembly-CSharp.dll" "$work/patches/Assembly-CSharp.dll" \
-    || fail "Failed patching Assembly-CSharp.dll (wrong Steam build? Requires depot 1055543)."
-python3 setup/use_linux_audio_catalog.py "$data/Managed/Unity.Addressables.dll" "$work/patches/Unity.Addressables.dll" \
-    || fail "Failed patching Unity.Addressables.dll (wrong Steam build? Requires depot 1055543)."
-setup/asmpatch --only=inputsystem-android --no-optimize "$data/Managed" "$work/input" \
+  echo "== Step 3/5: Patching game assemblies"
+  echo "  [3a] prefer_gamepad.py"
+  "$py" -u setup/prefer_gamepad.py "$data/Managed/Assembly-CSharp.dll" "$work/patches/Assembly-CSharp.dll" \
+    || fail "Failed patching Assembly-CSharp.dll (wrong Steam build? Requires depot 1055543 manifest 149383706910377774)."
+  echo "  [3b] use_linux_audio_catalog.py"
+  "$py" -u setup/use_linux_audio_catalog.py "$data/Managed/Unity.Addressables.dll" "$work/patches/Unity.Addressables.dll" \
+    || fail "Failed patching Unity.Addressables.dll (wrong Steam build? Requires depot 1055543 manifest 149383706910377774)."
+  echo "  [3c] asmpatch"
+  setup/asmpatch --only=inputsystem-android --no-optimize "$data/Managed" "$work/input" \
     || fail "Failed patching Unity.InputSystem.dll (see patchlog.txt)."
 
-echo "== Step 4/5: Converting shaders and textures"
-if [[ ! -f "$work/.prepared" ]]; then
+  echo "== Step 4/5: Converting shaders and textures"
+  if [[ ! -f "$work/.prepared" ]]; then
     rm -rf "$work/game"
-    cp -a "$data/." "$work/game" || fail "Failed copying game data (is the card full?)."
+    mkdir -p "$work/game"
+    cp -r "$data/." "$work/game" || fail "Failed copying game data (is the card full?)."
     sync
     touch "$work/.prepared"
-fi
+  fi
 
-while :; do
-    j="$work/game/.pmunity.json"
+  while :; do
+    local j="$work/game/.pmunity.json"
+    local n
     n=$(setup/pmu journal-files "$j" 2>/dev/null || echo 0)
-    rc=0
+    local rc=0
     setup/pmu convert "$work/game" --config setup/convert.json || rc=$?
     if [[ "$rc" -eq 0 ]]; then
-        break
+      break
     elif [[ "$rc" -eq 137 ]] && [[ "$(setup/pmu journal-files "$j" 2>/dev/null || echo 0)" -gt "$n" ]]; then
-        echo "Conversion interrupted (out of memory?); resuming from journal..."
-        continue
+      echo "Conversion interrupted (out of memory?); resuming from journal..."
+      continue
     else
-        fail "Converting A Short Hike assets failed (exit $rc; see patchlog.txt)."
+      fail "Converting A Short Hike assets failed (exit $rc; see patchlog.txt)."
     fi
-done
+  done
 
-echo "== Step 5/5: Packing and installing player"
-mono_etc="$data/MonoBleedingEdge/etc/mono"
-if [[ ! -d "$mono_etc" && -d "$root/gamedata/MonoBleedingEdge/etc/mono" ]]; then
-    mono_etc="$root/gamedata/MonoBleedingEdge/etc/mono"
-elif [[ ! -d "$mono_etc" && -d "$(dirname "$data")/MonoBleedingEdge/etc/mono" ]]; then
-    mono_etc="$(dirname "$data")/MonoBleedingEdge/etc/mono"
-fi
-[[ -d "$mono_etc" ]] || fail "Missing MonoBleedingEdge/etc/mono in Steam game files."
-
-setup/pmu android-data --src "$work/game" --pkg "$player" --out "$work/android" \
+  echo "== Step 5/5: Packing and installing player"
+  setup/pmu android-data --src "$work/game" --pkg "$player" --out "$work/android" \
     --zip-dir "$work/player" --name AShortHike --package com.pmunity.ashorthike \
     --mono64 --mono-etc "$mono_etc" --pack all \
     --managed-file "$work/patches/Assembly-CSharp.dll" \
@@ -126,13 +162,18 @@ setup/pmu android-data --src "$work/game" --pkg "$player" --out "$work/android" 
     --managed-file "$work/input/Unity.InputSystem.dll" \
     || fail "Packing Android player data failed (is the card full? See patchlog.txt)."
 
-mkdir -p "$work/player/lib"
-cp "$playerlibs/libmain.so" "$playerlibs/libunity.so" lib/*.so "$work/player/lib/" \
+  mkdir -p "$work/player/lib"
+  cp "$playerlibs/libmain.so" "$playerlibs/libunity.so" lib/*.so "$work/player/lib/" \
     || fail "Failed copying runtime libraries."
-rm -rf "$root/player"
-mv "$work/player" "$root/player" || fail "Failed moving player directory into place."
-sync
-touch "$root/player/.ready" || fail "Failed writing player/.ready marker."
-sync
-rm -rf "$work"
-echo "== Setup complete!"
+  rm -rf "$root/player"
+  mv "$work/player" "$root/player" || fail "Failed moving player directory into place."
+  sync
+  touch "$root/player/.ready" || fail "Failed writing player/.ready marker."
+  sync
+  rm -rf "$work"
+  echo "== Setup complete!"
+}
+
+set +e
+( run_setup "$@" ) 2>&1 | tee -a "$GAMEDIR/patchlog.txt"
+exit "${PIPESTATUS[0]}"

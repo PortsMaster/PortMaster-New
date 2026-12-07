@@ -5,8 +5,11 @@ import sys
 source, destination = map(pathlib.Path, sys.argv[1:])
 data = bytearray(source.read_bytes())
 digest = '800d5e6f4a91366810ee6b6b3c8a29245140824daaba953f4236a4408aa8128e'
-if hashlib.sha256(data).hexdigest() != digest:
-    raise SystemExit('Unexpected Unity.Addressables.dll build')
+actual = hashlib.sha256(data).hexdigest()
+if actual != digest:
+    raise SystemExit(
+        f'Unexpected Unity.Addressables.dll build (size={len(data)}, sha256={actual}, expected={digest})'
+    )
 
 # The player reports Android, while the Steam game's Addressables catalog
 # and audio bundles are packed under assets/aa/Linux. Keep that folder name.

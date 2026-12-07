@@ -6,8 +6,11 @@ import sys
 source, destination = map(pathlib.Path, sys.argv[1:3])
 assembly = bytearray(source.read_bytes())
 expected_digest = '51fc7c2e8e3f700c2a1e5ecf8234dcc5b3c3590e78d067f37facf91431e8ab97'
-if hashlib.sha256(assembly).hexdigest() != expected_digest:
-    raise SystemExit('Unsupported Assembly-CSharp.dll build')
+actual_digest = hashlib.sha256(assembly).hexdigest()
+if actual_digest != expected_digest:
+    raise SystemExit(
+        f'Unsupported Assembly-CSharp.dll build (size={len(assembly)}, sha256={actual_digest}, expected={expected_digest})'
+    )
 
 pe_header = struct.unpack_from('<I', assembly, 0x3c)[0]
 sections = struct.unpack_from('<H', assembly, pe_header + 6)[0]

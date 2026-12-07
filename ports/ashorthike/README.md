@@ -5,7 +5,7 @@ Thanks to adamgryu for creating A Short Hike!
 ## Installation
 
 1. Extract the ZIP into your ports directory using PortMaster or place `A Short Hike.sh` and `ashorthike/` in your ports folder.
-2. Copy the Steam Linux depot 1055543 game files (`AShortHike_Data`, or the entire depot folder) into `ashorthike/gamedata/`.
+2. Copy the Steam Linux depot 1055543 game files (current public branch manifest `149383706910377774`: `AShortHike_Data`, or the entire depot folder) into `ashorthike/gamedata/`. Note: the `beta` branch manifest may fail assembly hash checks.
 3. Launch A Short Hike—the PortMaster patcher screen will show first-time conversion progress (2–5 minutes). On ROCKNIX/Panfrost, the very first launch after conversion also warms the Mesa shader cache for 1–2 minutes before the title screen appears. If setup fails, see `ashorthike/patchlog.txt` (or `ashorthike/log.txt` for runtime).
 
 The archive contains the launcher, setup helpers, donor Unity 2021.3.45f2 ARM64 runtime package, and ARM64 host components. You only supply the Steam game files. No existing PC save is required or imported.
