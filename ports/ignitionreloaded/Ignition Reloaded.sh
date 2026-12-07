@@ -30,9 +30,9 @@ has_data() {
   return 1
 }
 
-# Match the game's case-insensitive lookup for the palette and a required patch texture.
-if ! (shopt -s nocaseglob; has_data gamedata/[s]ys.col && has_data gamedata/[g]eneral/[s]moke.tfx); then
-  pm_show_error "Copy your patched Steam Ignition data to ports/ignitionreloaded/gamedata. See README.md." --title "Game data missing" --type warning
+# Match the game's case-insensitive lookup for the required palette.
+if ! (shopt -s nocaseglob; has_data gamedata/[s]ys.col); then
+  pm_show_error "Copy your Steam Ignition data to ports/ignitionreloaded/gamedata. See README.md." --title "Game data missing" --type warning
   pm_finish
   exit 1
 fi
