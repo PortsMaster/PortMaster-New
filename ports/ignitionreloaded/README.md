@@ -10,7 +10,7 @@ Ignition is available on [Steam](https://store.steampowered.com/app/577990/Ignit
 and [GOG](https://www.gog.com/en/game/ignition). Copy the original game data into
 `ports/ignitionreloaded/gamedata`. Keep `game.gog` if loose `DEFAULT.PSQ` or `TEST.PFM`
 is absent. Original executables are not used or packaged. The setup has been
-verified with Steam data; the GOG installation has not been tested.
+verified with Steam data.
 
 From the original game-data directory (`ignition` on Steam), copy these directories with all their contents:
 
