@@ -1,0 +1,153 @@
+diff --git a/O21.Game/Game.fs b/O21.Game/Game.fs
+index 188c009..d638386 100644
+--- a/O21.Game/Game.fs
++++ b/O21.Game/Game.fs
+@@ -6,6 +6,7 @@ namespace O21.Game
+ 
+ open System
+ open System.Collections.Concurrent
++open System.Numerics
+ open System.Threading
+ 
+ open System.Threading.Tasks
+@@ -42,6 +43,7 @@ type Game(window: WindowParameters, content: LocalContent, data: U95Data) =
+     }
+ 
+     let mutable state = initialState
++    let softwareCursor = Environment.GetEnvironmentVariable "O21_SOFTWARE_CURSOR" = "1"
+ 
+     let pumpQueue() =
+         while not eventQueue.IsEmpty do
+@@ -113,6 +115,16 @@ type Game(window: WindowParameters, content: LocalContent, data: U95Data) =
+         action()
+         EndScissorMode()
+ 
++    member private _.DrawSoftwareCursor() =
++        if softwareCursor then
++            let p = Raylib_CSharp.Interact.Input.GetMousePosition()
++            let tri (o: float32) (c: Color) =
++                let a, b, d = Vector2(p.X - o, p.Y - o), Vector2(p.X - o, p.Y + 20f + o), Vector2(p.X + 13f + o, p.Y + 14f)
++                DrawTriangle(a, b, d, c)
++                DrawTriangle(a, d, b, c)
++            tri 2f Color.Black
++            tri 0f Color.White
++
+     member this.Draw() =       
+         BeginDrawing()
+         ClearBackground(Color.White)
+@@ -120,6 +132,7 @@ type Game(window: WindowParameters, content: LocalContent, data: U95Data) =
+         this.WithScissorMode(fun () ->
+             state.Scene.Draw state)
+         EndMode2D()
++        this.DrawSoftwareCursor()
+         EndDrawing()
+ 
+     interface IDisposable with
+diff --git a/O21.Game/Loading/LoadingLoop.fs b/O21.Game/Loading/LoadingLoop.fs
+index 1729cad..14bfd19 100644
+--- a/O21.Game/Loading/LoadingLoop.fs
++++ b/O21.Game/Loading/LoadingLoop.fs
+@@ -6,6 +6,7 @@ module O21.Game.Loading.LoadingLoop
+ 
+ open System
+ open System.Collections.Concurrent
++open System.IO
+ open System.Threading
+ 
+ open JetBrains.Lifetimes
+@@ -75,15 +76,20 @@ let private processWithPumping(lt, window: WindowParameters, scene: ILoadingScen
+         SynchronizationContext.SetSynchronizationContext prevContext
+ 
+ let Run(resourceLifetime: Lifetime, window: WindowParameters, u95DataDirectory: string): Option<LocalContent * U95Data> =
++    let hasLocalData = File.Exists(Path.Combine(u95DataDirectory, "U95.EXE"))
+     let result =
+         processWithPumping(resourceLifetime, window, PreloadingScene window, ())
+         |> Result<_>.Bind(fun content ->
+-            processWithPumping(resourceLifetime, window, DisclaimerScene(window, u95DataDirectory), content)
+-            |> Result<_>.Map(fun _ -> content)
++            if hasLocalData then Success content
++            else
++                processWithPumping(resourceLifetime, window, DisclaimerScene(window, u95DataDirectory), content)
++                |> Result<_>.Map(fun _ -> content)
+         )
+         |> Result<_>.Bind(fun content ->
+-            processWithPumping(resourceLifetime, window, DownloadScene(window, u95DataDirectory), content)
+-            |> Result<_>.Map(fun _ -> content)
++            if hasLocalData then Success content
++            else
++                processWithPumping(resourceLifetime, window, DownloadScene(window, u95DataDirectory), content)
++                |> Result<_>.Map(fun _ -> content)
+         )
+         |> Result<_>.Bind(fun content ->
+             processWithPumping(resourceLifetime, window, LoadingScene(window, u95DataDirectory), content)
+diff --git a/O21.Game/O21.Game.fsproj b/O21.Game/O21.Game.fsproj
+index f4ef9e3..aa3a0bd 100644
+--- a/O21.Game/O21.Game.fsproj
++++ b/O21.Game/O21.Game.fsproj
+@@ -23,6 +23,7 @@ SPDX-License-Identifier: MIT
+         <Content Include="Resources\Sprites\pause_sprite.png" CopyToOutputDirectory="Always" />
+ 
+         <Content Include="content.json" CopyToOutputDirectory="Always" />
++        <RdXmlFile Include="rd.xml" />
+         
+         <Svg Include="Artwork\submarine.svg" />
+         <None Include="Svg.props" />
+diff --git a/O21.Game/Program.fs b/O21.Game/Program.fs
+index e93644b..37a7ada 100644
+--- a/O21.Game/Program.fs
++++ b/O21.Game/Program.fs
+@@ -35,6 +35,12 @@ let private runGame screenSize u95DataDirectory =
+ 
+ [<EntryPoint>]
+ let main(args: string[]): int =
++    // Native AOT: Lifetimes builds this enum's value array through reflection
++    ignore(Array.zeroCreate<LifetimeStatus> 0)
++    ignore(Array.zeroCreate<LifetimeTerminationTimeoutKind> 0)
++    ignore(Array.zeroCreate<JetBrains.Diagnostics.LoggingLevel> 0)
++    ignore(Array.zeroCreate<JetBrains.Collections.Viewable.AddRemove> 0)
++    ignore(Array.zeroCreate<JetBrains.Collections.Viewable.AddUpdateRemove> 0)
+     Encoding.RegisterProvider CodePagesEncodingProvider.Instance
+     
+     let reporter:SystemConsole = new SystemConsole()
+@@ -110,6 +116,8 @@ let main(args: string[]): int =
+ 
+                 exportImagesAsBmp helpCommand.outputDirectory dibs
+         | _ -> ()
+-    CommandLineParser.parseArguments args reporter matchArgs
++    match System.Environment.GetEnvironmentVariable "O21_DATA_DIR" with
++    | null | "" -> CommandLineParser.parseArguments args reporter matchArgs
++    | dataDirectory -> runGame None dataDirectory
+ 
+     0
+diff --git a/O21.Game/RaylibEnvironment.fs b/O21.Game/RaylibEnvironment.fs
+index 032c40c..f16d276 100644
+--- a/O21.Game/RaylibEnvironment.fs
++++ b/O21.Game/RaylibEnvironment.fs
+@@ -4,6 +4,7 @@
+ 
+ module O21.Game.RaylibEnvironment
+ 
++open System
+ open Raylib_CSharp.Audio
+ open Raylib_CSharp.Interact
+ open Raylib_CSharp.Windowing
+@@ -38,6 +39,8 @@ let private InitializeWindow windowSize =
+         AdjustWindowScale(initialWidth, initialHeight)
+ 
+     AccommodateWindowSize(Window.GetCurrentMonitor())
++    if Environment.GetEnvironmentVariable "O21_FULLSCREEN" = "1" then
++        Window.SetState(ConfigFlags.BorderlessWindowMode)
+     WindowParameters.Init()
+ 
+ let Run(windowSize: Option<struct(int*int)>, play: WindowParameters -> unit): unit =
+diff --git a/O21.Game/rd.xml b/O21.Game/rd.xml
+new file mode 100644
+index 0000000..959902b
+--- /dev/null
++++ b/O21.Game/rd.xml
+@@ -0,0 +1,5 @@
++<Directives xmlns="http://schemas.microsoft.com/netfx/2013/01/metadata">
++    <Application>
++        <Assembly Name="JetBrains.Lifetimes" Dynamic="Required All" />
++    </Application>
++</Directives>
