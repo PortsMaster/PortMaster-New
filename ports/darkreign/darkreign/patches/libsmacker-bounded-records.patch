@@ -1,0 +1,243 @@
+diff --git a/smacker.c b/smacker.c
+index 724b0fe..2c05305 100644
+--- a/smacker.c
++++ b/smacker.c
+@@ -1469,10 +1469,10 @@ static char smk_render_video(struct smk_video_t * s, unsigned char * p, unsigned
+ static char smk_render_audio(struct smk_audio_t * s, unsigned char * p, unsigned long size)
+ {
+ 	unsigned int j, k;
++	unsigned long output_size;
+ 	unsigned char * t = s->buffer;
+ 	struct smk_bit_t bs;
+-	char bit;
+-	short unpack, unpack2;
++	int bit, unpack, unpack2;
+ 	/* used for audio decoding */
+ 	struct smk_huff8_t aud_tree[4];
+ 	/* null check */
+@@ -1481,6 +1481,8 @@ static char smk_render_audio(struct smk_audio_t * s, unsigned char * p, unsigned
+ 
+ 	if (!s->compress) {
+ 		/* Raw PCM data, update buffer size and perform copy */
++		if (s->max_buffer < 0 || size > (unsigned long)s->max_buffer)
++			goto error;
+ 		s->buffer_size = size;
+ 		memcpy(t, p, size);
+ 	} else if (s->compress == 1) {
+@@ -1492,7 +1494,7 @@ static char smk_render_audio(struct smk_audio_t * s, unsigned char * p, unsigned
+ 		}
+ 
+ 		/* chunk is compressed (huff-compressed dpcm), retrieve unpacked buffer size */
+-		s->buffer_size = ((unsigned int) p[3] << 24) |
++		output_size = ((unsigned int) p[3] << 24) |
+ 			((unsigned int) p[2] << 16) |
+ 			((unsigned int) p[1] << 8) |
+ 			((unsigned int) p[0]);
+@@ -1503,71 +1505,76 @@ static char smk_render_audio(struct smk_audio_t * s, unsigned char * p, unsigned
+ 		smk_bs_init(&bs, p, size);
+ 		bit = smk_bs_read_1(&bs);
+ 
+-		if (!bit) {
+-			fputs("libsmacker::smk_render_audio - ERROR: initial get_bit returned 0\n", stderr);
++		if (bit < 0)
+ 			goto error;
+-		}
++		/* DataPresent == 0 is an empty DPCM payload, not an error. */
++		if (!bit)
++			return 0;
+ 
+ 		bit = smk_bs_read_1(&bs);
+ 
+-		if (s->channels != (bit == 1 ? 2 : 1))
+-			fputs("libsmacker::smk_render - ERROR: mono/stereo mismatch\n", stderr);
++		if (bit < 0 || s->channels != (bit == 1 ? 2 : 1))
++			goto error;
+ 
+ 		bit = smk_bs_read_1(&bs);
+ 
+-		if (s->bitdepth != (bit == 1 ? 16 : 8))
+-			fputs("libsmacker::smk_render - ERROR: 8-/16-bit mismatch\n", stderr);
+-
+-		/* build the trees */
+-		smk_huff8_build(&aud_tree[0], &bs);
+-		j = 1;
+-		k = 1;
+-
+-		if (s->bitdepth == 16) {
+-			smk_huff8_build(&aud_tree[1], &bs);
+-			k = 2;
+-		}
++		if (bit < 0 || s->bitdepth != (bit == 1 ? 16 : 8))
++			goto error;
+ 
+-		if (s->channels == 2) {
+-			smk_huff8_build(&aud_tree[2], &bs);
+-			j = 2;
+-			k = 2;
++		k = s->channels * (s->bitdepth / 8);
++		if (s->max_buffer < 0 || output_size > (unsigned long)s->max_buffer ||
++		    output_size < k || output_size % k)
++			goto error;
+ 
+-			if (s->bitdepth == 16) {
+-				smk_huff8_build(&aud_tree[3], &bs);
+-				k = 4;
+-			}
+-		}
++		/* build the trees */
++		if (!smk_huff8_build(&aud_tree[0], &bs) ||
++		    (s->bitdepth == 16 && !smk_huff8_build(&aud_tree[1], &bs)) ||
++		    (s->channels == 2 && !smk_huff8_build(&aud_tree[2], &bs)) ||
++		    (s->channels == 2 && s->bitdepth == 16 && !smk_huff8_build(&aud_tree[3], &bs)))
++			goto error;
++		j = s->channels;
+ 
+ 		/* read initial sound level */
+ 		if (s->channels == 2) {
+ 			unpack = smk_bs_read_8(&bs);
++			if (unpack < 0)
++				goto error;
+ 
+ 			if (s->bitdepth == 16) {
+-				((short *)t)[1] = smk_bs_read_8(&bs);
+-				((short *)t)[1] |= (unpack << 8);
++				unpack2 = smk_bs_read_8(&bs);
++				if (unpack2 < 0)
++					goto error;
++				((short *)t)[1] = (short)(unpack2 | (unpack << 8));
+ 			} else
+ 				((unsigned char *)t)[1] = (unsigned char)unpack;
+ 		}
+ 
+ 		unpack = smk_bs_read_8(&bs);
++		if (unpack < 0)
++			goto error;
+ 
+ 		if (s->bitdepth == 16) {
+-			((short *)t)[0] = smk_bs_read_8(&bs);
+-			((short *)t)[0] |= (unpack << 8);
++			unpack2 = smk_bs_read_8(&bs);
++			if (unpack2 < 0)
++				goto error;
++			((short *)t)[0] = (short)(unpack2 | (unpack << 8));
+ 		} else
+ 			((unsigned char *)t)[0] = (unsigned char)unpack;
+ 
+ 		/* All set: let's read some DATA! */
+-		while (k < s->buffer_size) {
++		while (k < output_size) {
+ 			if (s->bitdepth == 8) {
+ 				unpack = smk_huff8_lookup(&aud_tree[0], &bs);
++				if (unpack < 0)
++					goto error;
+ 				((unsigned char *)t)[j] = (char)unpack + ((unsigned char *)t)[j - s->channels];
+ 				j ++;
+ 				k++;
+ 			} else {
+ 				unpack = smk_huff8_lookup(&aud_tree[0], &bs);
+ 				unpack2 = smk_huff8_lookup(&aud_tree[1], &bs);
++				if (unpack < 0 || unpack2 < 0)
++					goto error;
+ 				((short *)t)[j] = (short)(unpack | (unpack2 << 8)) + ((short *)t)[j - s->channels];
+ 				j ++;
+ 				k += 2;
+@@ -1576,19 +1583,25 @@ static char smk_render_audio(struct smk_audio_t * s, unsigned char * p, unsigned
+ 			if (s->channels == 2) {
+ 				if (s->bitdepth == 8) {
+ 					unpack = smk_huff8_lookup(&aud_tree[2], &bs);
++					if (unpack < 0)
++						goto error;
+ 					((unsigned char *)t)[j] = (char)unpack + ((unsigned char *)t)[j - 2];
+ 					j ++;
+ 					k++;
+ 				} else {
+ 					unpack = smk_huff8_lookup(&aud_tree[2], &bs);
+ 					unpack2 = smk_huff8_lookup(&aud_tree[3], &bs);
++					if (unpack < 0 || unpack2 < 0)
++						goto error;
+ 					((short *)t)[j] = (short)(unpack | (unpack2 << 8)) + ((short *)t)[j - 2];
+ 					j ++;
+ 					k += 2;
+ 				}
+ 			}
+ 		}
+-	}
++		s->buffer_size = output_size;
++	} else
++		goto error;
+ 
+ 	return 0;
+ error:
+@@ -1604,6 +1617,10 @@ static char smk_render(smk s)
+ 	/* null check */
+ 	assert(s);
+ 
++	/* PCM lengths describe only the current, successfully decoded frame. */
++	for (track = 0; track < 7; track ++)
++		s->audio[track].buffer_size = 0;
++
+ 	/* Retrieve current chunk_size for this frame. */
+ 	if (!(i = s->chunk_size[s->cur_frame])) {
+ 		fprintf(stderr, "libsmacker::smk_render(s) - Warning: frame %lu: chunk_size is 0.\n", s->cur_frame);
+@@ -1652,10 +1669,16 @@ static char smk_render(smk s)
+ 		/* Byte 1 in block, times 4, tells how many
+ 			subsequent bytes are present */
+ 		size = 4 * (*p);
++		if (!size || size > i) {
++			fprintf(stderr, "libsmacker::smk_render(s) - ERROR: frame %lu: invalid palette record length %lu (remaining %lu).\n", s->cur_frame, size, i);
++			goto error;
++		}
+ 
+ 		/* If video rendering enabled, kick this off for decode. */
+-		if (s->video.enable)
+-			smk_render_palette(&(s->video), p + 1, size - 1);
++		if (s->video.enable && smk_render_palette(&(s->video), p + 1, size - 1) < 0) {
++			fprintf(stderr, "libsmacker::smk_render(s) - ERROR: frame %lu: failed to render palette.\n", s->cur_frame);
++			goto error;
++		}
+ 
+ 		p += size;
+ 		i -= size;
+@@ -1670,21 +1693,26 @@ static char smk_render(smk s)
+ 				goto error;
+ 			}
+ 
+-			/* First 4 bytes in block tell how many
+-				subsequent bytes are present */
++			/* The record length includes its own four-byte header. */
+ 			size = (((unsigned int) p[3] << 24) |
+ 					((unsigned int) p[2] << 16) |
+ 					((unsigned int) p[1] << 8) |
+ 					((unsigned int) p[0]));
+ 
++			if (size < 4 || size > i) {
++				fprintf(stderr, "libsmacker::smk_render(s) - ERROR: frame %lu: audio[%u] record length %lu out of bounds (remaining %lu).\n", s->cur_frame, track, size, i);
++				goto error;
++			}
++
+ 			/* If audio rendering enabled, kick this off for decode. */
+-			if (s->audio[track].enable)
+-				smk_render_audio(&s->audio[track], p + 4, size - 4);
++			if (s->audio[track].enable && smk_render_audio(&s->audio[track], p + 4, size - 4) < 0) {
++				fprintf(stderr, "libsmacker::smk_render(s) - ERROR: frame %lu: failed to render audio[%u].\n", s->cur_frame, track);
++				goto error;
++			}
+ 
+ 			p += size;
+ 			i -= size;
+-		} else
+-			s->audio[track].buffer_size = 0;
++		}
+ 	}
+ 
+ 	/* Unpack video chunk */
+@@ -1702,7 +1730,8 @@ static char smk_render(smk s)
+ 
+ 	return 0;
+ error:
+-
++	for (track = 0; track < 7; track ++)
++		s->audio[track].buffer_size = 0;
+ 	if (s->mode == SMK_MODE_DISK) {
+ 		/* Remember that buffer we allocated?  Trash it */
+ 		smk_free(buffer);

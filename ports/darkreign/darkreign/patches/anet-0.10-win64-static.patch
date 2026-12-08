@@ -1,0 +1,2216 @@
+diff --git a/demo/utils/eclock.c b/demo/utils/eclock.c
+index 6d8df0b..23096f8 100644
+--- a/demo/utils/eclock.c
++++ b/demo/utils/eclock.c
+@@ -76,9 +76,12 @@ MSVC's warning level is set to 4.
+ #pragma warning( disable : 4514 )
+ #endif
+ 
+-/* Return number of milliseconds since midnight GMT */
++/* Return milliseconds on the native monotonic clock. */
+ clock_t eclock_win32(void)
+ {
++#ifdef ANET_STATIC
++	return (clock_t)GetTickCount();
++#else
+ 	static clock_t clk_offset = 0;
+ 
+ 	if (!clk_offset) {
+@@ -91,7 +94,18 @@ clock_t eclock_win32(void)
+ 			                  60L * time_buffer.wHour)));
+ 	}
+ 	return GetTickCount() - clk_offset;
++#endif
+ }
+ 
+ 
+ #endif
++
++#if defined(UNIX) && !defined(SPARC)
++clock_t eclock(void)
++{
++	struct timespec ts;
++	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
++		return (clock_t)0;
++	return (clock_t)ts.tv_sec * ECLOCKS_PER_SEC + ts.tv_nsec / 1000000;
++}
++#endif
+diff --git a/h/anet.h b/h/anet.h
+index 663cfb8..6f9dec8 100644
+--- a/h/anet.h
++++ b/h/anet.h
+@@ -1,3 +1,4 @@
++/* DarkReignRE: win64 static anet2 + Linux LP64 nonblocking UDP; host-loss v1 */
+ /* 
+ Copyright (C) 1995-2001 Activision, Inc.
+ 
+@@ -25,6 +26,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ 
+ #include <stdio.h>
+ #include <stddef.h>
++#include <stdint.h>
+ #include <time.h>
+ #include <limits.h>
+ 
+@@ -52,20 +54,24 @@ extern "C" {
+ #define anet_types_h
+ 
+ /* Windows compatibility */
+-#ifndef PASCAL
++#if !defined(_WIN32) || !defined(PASCAL)
+ #define dp_PASCAL
+ #else
+ #define dp_PASCAL PASCAL
+ #endif
+-#ifndef FAR
++#if !defined(_WIN32) || !defined(FAR)
+ #define dp_FAR
+ #else
+ #define dp_FAR FAR		/* Only for declaring function POINTERS. */
+ #endif
+ /* DP_API goes before the type of exported functions */
+-#ifndef DP_API
++#if defined(ANET_STATIC)
++#define DP_API
++#elif !defined(DP_API)
+   #if defined(_WIN32) && defined(DP_DLL)
+     #define DP_API __declspec( dllimport )
++  #elif !defined(_WIN32)
++    #define DP_API __attribute__((visibility("default")))
+   #else
+     #define DP_API
+   #endif
+@@ -156,7 +162,7 @@ extern "C" {
+ #pragma pack(1)
+ #elif defined(__MWERKS__)   /* Codewarrior */
+ #pragma options align=packed
+-#elif defined(_M_IX86)      /* Visual C */
++#elif defined(_MSC_VER) || defined(__GNUC__)
+ #pragma pack(push, 1)
+ #endif
+ 
+@@ -242,8 +248,8 @@ typedef struct {
+ 	DP_ALIAS3(dp_char_t, sessionName[dp_SNAMELEN], szSessionName[dp_SNAMELEN], lpszSessionNameA[dp_SNAMELEN]);
+ 	char		szUserField[dp_USERFIELDLEN] PACK;	/*  Availible for user data. */
+ 	char		szPassword[dp_PASSWORDLEN] PACK;		/*  Not supported yet. */
+-	long		dwReserved1 PACK;
+-	long		dwUser1 PACK;						/*  Availible for user data. */
++	int32_t		dwReserved1 PACK;
++	int32_t		dwUser1 PACK;						/*  Availible for user data. */
+ #ifdef dp_ANET2
+ 	unsigned char	reserved2[dp_MAX_ADR_LEN+2] PACK;
+ #endif
+@@ -431,15 +437,15 @@ typedef struct {
+ 
+ typedef struct {			/* Request (filled in by caller) */
+ 	size_t reqLen PACK;			/* Sizeof(commInitReq_t) */
+-	long sessionId PACK;		/* Random number chosen at initial startup */
+-	long portnum PACK;
+-	long baud PACK;
+-	long baseadr PACK;          /* ignored by Windows */
+-	long hwirq PACK;            /* ignored by Windows */
+-	long swint PACK;            /* ignored by Windows */
++	int32_t sessionId PACK;		/* Random number chosen at initial startup */
++	int32_t portnum PACK;
++	int32_t baud PACK;
++	int32_t baseadr PACK;          /* ignored by Windows */
++	int32_t hwirq PACK;            /* ignored by Windows */
++	int32_t swint PACK;            /* ignored by Windows */
+ 	char *phonenum PACK;
+ 	char *modeministr PACK;
+-	long flags PACK;			/* controls whether to dial and/or test */
++	int32_t flags PACK;			/* controls whether to dial and/or test */
+ 	long dialing_method PACK;	/* parameter to HMSetDialingMethod */
+ } commInitReq_t;
+ 
+@@ -504,7 +510,7 @@ typedef struct {
+ typedef struct {
+ 	short nScoreTypes PACK;
+ 	short scoreIds[1 /* nScoreTypes */] PACK;	/* variable length */
+-	long scores[1 /* nScoreTypes */ ] PACK;		/* variable length */
++	int32_t scores[1 /* nScoreTypes */ ] PACK;		/* variable length */
+ } dp_scoreInfo_t;
+ 
+ /* The kinds of objects that can be monitored with dpRequestObjectDeltas(). */
+@@ -535,7 +541,7 @@ typedef struct {
+ 	short pktloss PACK;		/* player deltas include a loss in percent */
+ 	short latency PACK;     /* player deltas include a latency in ms */
+ 	
+-	long flags PACK;		/* one or more of dp_OBJECTDELTA_FLAG_* */
++	int32_t flags PACK;		/* one or more of dp_OBJECTDELTA_FLAG_* */
+ 
+ 	/* If an object is being created, status = dp_RES_CREATED.
+ 	 * If an object is being changed, status = dp_RES_CHANGED.
+@@ -578,7 +584,7 @@ typedef struct {
+ typedef struct {
+ 	dp_uid_t		uid;		/* dp_UID_NONE unless reason is dp_RES_OK */
+ 	dp_result_t 	reason;	
+-	unsigned long	reserved;	/* for future use */
++	uint32_t	reserved;	/* for future use */
+ } dp_account_packet_t;
+ #endif
+ 
+@@ -649,16 +655,16 @@ typedef int (dp_FAR dp_PASCAL *dpCommThawCallback_t)(int status, void *context);
+ 
+ #define dp_CAPS_FLAGS_ISHOST 1	/* set if calling program is the host */
+ typedef struct {
+-    long dwSize;
+-    long dwFlags;
+-    long dwHeaderLength;
+-    long dwHundredBaud;
+-    long dwLatency;
+-    long dwMaxBufferSize;
+-    long dwMaxLocalPlayers;
+-    long dwMaxPlayers;
+-    long dwMaxQueueSize;
+-    long dwPktLoss;
++    int32_t dwSize;
++    int32_t dwFlags;
++    int32_t dwHeaderLength;
++    int32_t dwHundredBaud;
++    int32_t dwLatency;
++    int32_t dwMaxBufferSize;
++    int32_t dwMaxLocalPlayers;
++    int32_t dwMaxPlayers;
++    int32_t dwMaxQueueSize;
++    int32_t dwPktLoss;
+ } dp_caps_t;
+ 
+ #ifdef dp_ANET2
+@@ -726,7 +732,7 @@ typedef struct {
+ #pragma pack()
+ #elif defined(__MWERKS__)   /* Codewarrior */
+ #pragma options align=reset
+-#elif defined(_M_IX86)      /* Visual C */
++#elif defined(_MSC_VER) || defined(__GNUC__)
+ #pragma pack(pop)
+ #endif
+ 
+diff --git a/h/aneterr.h b/h/aneterr.h
+index d67e128..e62a23a 100644
+--- a/h/aneterr.h
++++ b/h/aneterr.h
+@@ -65,7 +65,8 @@ typedef unsigned short dpid_t;	/* Id for a player.  Unique among players
+ 								 * after ~16000 players have come and gone.
+ 								 */
+ 
+-typedef unsigned long dp_uid_t;			/*  Unique id for user. Never reused. */
++#include <stdint.h>
++typedef uint32_t dp_uid_t;			/*  Unique id for user. Never reused. */
+ #define dp_UID_NONE 0
+ 
+ #define dp_KARMA_NONE	0
+diff --git a/h/commapi.h b/h/commapi.h
+index 1fbe388..ea0063c 100644
+--- a/h/commapi.h
++++ b/h/commapi.h
+@@ -131,10 +131,10 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+  *		Initial rev.
+  */
+ 
+-#ifdef _WINDOWS
++#if defined(_WINDOWS)
+   #include <windows.h>
+ 
+-  #ifdef DYNALINK
++  #if defined(DYNALINK) && !defined(ANET_STATIC)
+     #define DLLIMPORT  __declspec(dllimport)
+     #define DLLEXPORT  __declspec(dllexport)
+   #else
+@@ -146,9 +146,34 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+   #define DLLEXPORT
+ #endif
+ 
++#if defined(ANET_DRIVER_PREFIX)
++#define ANET_CAT_(a, b) a##b
++#define ANET_CAT(a, b) ANET_CAT_(a, b)
++#define ANET_DRIVER(name) ANET_CAT(ANET_DRIVER_PREFIX, name)
++#define commNoOp ANET_DRIVER(commNoOp)
++#define commInit ANET_DRIVER(commInit)
++#define commTerm ANET_DRIVER(commTerm)
++#define commDriverInfo ANET_DRIVER(commDriverInfo)
++#define commPlayerInfo ANET_DRIVER(commPlayerInfo)
++#define commTxFull ANET_DRIVER(commTxFull)
++#define commTxPkt ANET_DRIVER(commTxPkt)
++#define commPeekPkt ANET_DRIVER(commPeekPkt)
++#define commRxPkt ANET_DRIVER(commRxPkt)
++#define commScanAddr ANET_DRIVER(commScanAddr)
++#define commPrintAddr ANET_DRIVER(commPrintAddr)
++#define commGroupAlloc ANET_DRIVER(commGroupAlloc)
++#define commGroupFree ANET_DRIVER(commGroupFree)
++#define commGroupAdd ANET_DRIVER(commGroupAdd)
++#define commSetParam ANET_DRIVER(commSetParam)
++#define commSayHi ANET_DRIVER(commSayHi)
++#define commSayBye ANET_DRIVER(commSayBye)
++#define commEnumPorts ANET_DRIVER(commEnumPorts)
++#endif
++
+ #ifndef _CommAPI_h_
+ #define _CommAPI_h_
+ 
++#include <stdint.h>
+ #include <stdlib.h>		/* for size_t */
+ #include <limits.h>
+ 
+@@ -186,6 +211,10 @@ extern "C" {
+  * an arbitrary value here.  Let's pick 1.
+  * Note: Pragma pack must come after all other #include's!
+  */
++#include <stdint.h>
++#if !defined(_WIN32) && !defined(cdecl)
++#define cdecl
++#endif
+ #include "dppack1.h"
+ 
+ 
+@@ -195,7 +224,7 @@ typedef	unsigned short	version_t;			/* Version number (major.minor) */
+ /* Player handles now longs to hold an entire Internet address; */
+ /* other transports will continue to use them as small integer handles. */
+ /* PLAYER_BROADCAST value changed to match Internet broadcast address. */
+-typedef unsigned long	playerHdl_t;		/* Handle for a player or group */
++typedef uint32_t	playerHdl_t;		/* Handle for a player or group */
+ #define	PLAYER_NONE      ((playerHdl_t) 0xfffffffc) /* -4 No player */
+ #define	PLAYER_UNKNOWN   ((playerHdl_t) 0xfffffffd) /* -3 Unknown player */
+ #define	PLAYER_ME        ((playerHdl_t) 0xfffffffe) /* -2 This player */
+@@ -325,16 +354,16 @@ typedef struct {
+ 
+ typedef struct {			/* Request (filled in by caller) */
+ 	size_t	reqLen;			/* Sizeof(commInitReq_t) */
+-	long 	sessionId;		/* Random number chosen by stub, same for shell and sim. */
+-	long	portnum;
+-	long	baud;
+-	long	baseadr;		/* ignored by Windows */
+-	long	hwirq;			/* ignored by Windows */
+-	long	swint;			/* ignored by Windows */
++	int32_t 	sessionId;		/* Random number chosen by stub, same for shell and sim. */
++	int32_t	portnum;
++	int32_t	baud;
++	int32_t	baseadr;		/* ignored by Windows */
++	int32_t	hwirq;			/* ignored by Windows */
++	int32_t	swint;			/* ignored by Windows */
+ 	char	*phonenum;
+ 	char	*modeministr;
+-	long	flags;			/* controls whether to dial and/or test */
+-	long	dialing_method;	/* parameter to HMSetDialingMethod */
++	int32_t	flags;			/* controls whether to dial and/or test */
++	intptr_t	dialing_method;	/* parameter to HMSetDialingMethod */
+ } commInitReq_t;
+ 
+ typedef struct {
+@@ -946,8 +975,8 @@ commGroupSubtract(
+ typedef struct {
+ 	size_t			reqLen;		/* sizeof(commSetParamReq_t) */
+ 	long param_num;				/* parameter to set */
+-	long param_value;			/* value to set it to */
+-	long param_value2;			/* second part of value, if needed */
++	intptr_t param_value;			/* value to set it to */
++	intptr_t param_value2;			/* second part of value, if needed */
+ } commSetParamReq_t;
+ 
+ /* Note: You must set respLen before calling commSetParam!
+@@ -958,8 +987,8 @@ typedef struct {
+ 	comm_status_t		status;		/* contains comm_STATUS_* describing error */
+ 	size_t respLen;				/* sizeof(commSetParamResp_t) */
+ 	long param_num;				/* parameter that was to be set */
+-	long param_value;			/* its new value */
+-	long param_value2;			/* second part of value, if needed */
++	intptr_t param_value;			/* its new value */
++	intptr_t param_value2;			/* second part of value, if needed */
+ } commSetParamResp_t;
+ 
+ /* info sent by server to pinging hosts */
+diff --git a/h/contract.h b/h/contract.h
+index f4dbc14..73e76bb 100644
+--- a/h/contract.h
++++ b/h/contract.h
+@@ -51,7 +51,9 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+    Conditions handle monitoring the state inside a function. */
+ #if 1		/* Precondition implemented; others just assert. */
+ 
+-#ifdef _WIN32
++#if defined(ANET_NO_AEH)
++#define precondition_r(x,r) if (!(x)) { return (r); }
++#elif defined(_WIN32)
+ #define precondition_r(x,r)	if(!(x)){dpReportAssertionFailure(__LINE__, __FILE__, #x);return (r);}
+ #elif defined(UNIX)
+ #define precondition_r(x,r)	if(!(x)){dpReportAssertionFailure(__LINE__, __FILE__, __STRING(x));return (r);}
+diff --git a/h/dp2.h b/h/dp2.h
+index 47897df..38d7ba8 100644
+--- a/h/dp2.h
++++ b/h/dp2.h
+@@ -82,9 +82,13 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ #define FALSE 0
+ #endif
+ 
+-#ifndef DP_API
++#if defined(ANET_STATIC)
++#define DP_API
++#elif !defined(DP_API)
+ #if defined(_WIN32) && defined(DP_DLL)
+ #define DP_API __declspec( dllexport )
++#elif !defined(_WIN32)
++#define DP_API __attribute__((visibility("default")))
+ #else
+ #define DP_API
+ #endif
+diff --git a/h/dpdll.h b/h/dpdll.h
+index bcfd171..12a26f8 100644
+--- a/h/dpdll.h
++++ b/h/dpdll.h
+@@ -55,7 +55,11 @@ dp_result_t dpLoadDLL(dpio_t *dpio, const dp_transport_t *transportName);
+ /*----------------------------------------------------------------------
+  Called internally by dpDestroy to unload a DLL.
+ ----------------------------------------------------------------------*/
++#if defined(ANET_STATIC) || defined(ANET_PREFIXED_UDP)
++dp_result_t dpUnloadDLL(dpio_t *dpio);
++#else
+ void dpUnloadDLL(dpio_t *dpio);
++#endif
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/h/dppack1.h b/h/dppack1.h
+index 9aa1496..c3cd679 100644
+--- a/h/dppack1.h
++++ b/h/dppack1.h
+@@ -42,11 +42,14 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ 
+ #pragma options align=packed
+ 
+-#elif defined(_M_IX86)      /* Visual C */
++#elif defined(_MSC_VER)      /* Visual C */
+ 
+ #pragma warning( disable : 4103 )
+ #pragma pack(push, 1)
+ 
++#elif defined(__GNUC__)
++#pragma pack(push, 1)
++
+ #endif
+ 
+ /* Structure members that need to be byte-alligned have PACK after them
+diff --git a/h/dppackn.h b/h/dppackn.h
+index 162af6c..b4ad11d 100644
+--- a/h/dppackn.h
++++ b/h/dppackn.h
+@@ -39,10 +39,14 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ 
+ #pragma options align=native
+ 
+-#elif defined(_M_IX86)      /* Visual C */
++#elif defined(_MSC_VER)      /* Visual C */
+ 
+ #pragma pack(push)
+ 
++#elif defined(__GNUC__)
++#pragma pack(push)
++#pragma pack()
++
+ #endif
+ 
+ /* Structure members that need to be byte-alligned have PACK after them
+diff --git a/h/dptab.h b/h/dptab.h
+index 0eb5d3b..387c4de 100644
+--- a/h/dptab.h
++++ b/h/dptab.h
+@@ -812,8 +812,8 @@ typedef struct {
+ /* First (and maybe last) packet is sent with this header */
+ #define dptab_INITIAL_PACKET_ID		dppt_MAKE('d','!')
+ typedef struct {
+-	size_t len PACK;			/* length of user data */
+-	long crc PACK;				/* checksum */
++	uint32_t len PACK;			/* length of user data */
++	uint32_t crc PACK;				/* checksum */
+ 	unsigned char xferid PACK;
+ 	unsigned char keylen PACK;
+ 	unsigned char subkeylen PACK;
+diff --git a/h/dpunpack.h b/h/dpunpack.h
+index 37721b6..65022f8 100644
+--- a/h/dpunpack.h
++++ b/h/dpunpack.h
+@@ -37,8 +37,11 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ 
+ #pragma options align=reset
+ 
+-#elif defined(_M_IX86)      /* Visual C */
++#elif defined(_MSC_VER)      /* Visual C */
+ 
+ #pragma pack(pop)
+ 
++#elif defined(__GNUC__)
++#pragma pack(pop)
++
+ #endif
+diff --git a/h/eclock.h b/h/eclock.h
+index 5a00ea7..965144e 100644
+--- a/h/eclock.h
++++ b/h/eclock.h
+@@ -47,12 +47,9 @@ clock_t eclock_sparc(void);
+ #else /* Not SPARC */
+ 
+ /********************************* Linux ******************************/
+-#include <unistd.h>
+ #include <time.h>
+-#include <sys/times.h>
+-#define ECLOCKS_PER_SEC ((int)sysconf(_SC_CLK_TCK)) /*CLK_TCK */
+-
+-#define eclock() times(NULL)
++#define ECLOCKS_PER_SEC 1000
++clock_t eclock(void);
+ 
+ #endif /* Not SPARC */
+ 
+diff --git a/src/dp/dictset.c b/src/dp/dictset.c
+index c54f743..8d92db3 100644
+--- a/src/dp/dictset.c
++++ b/src/dp/dictset.c
+@@ -65,6 +65,7 @@ MSVC's warning level is set to 4.
+ 
+ #include <assert.h>
+ #include <limits.h>
++#include <string.h>
+ #ifdef __MWERKS__
+     #include <string.h>
+ #else
+diff --git a/src/dp/dp2.c b/src/dp/dp2.c
+index 19acade..bb7693f 100644
+--- a/src/dp/dp2.c
++++ b/src/dp/dp2.c
+@@ -254,7 +254,9 @@ MSVC's warning level is set to 4.
+ #include "portable.h"
+ #include "contract.h"
+ #include "eclock.h"
++#ifndef ANET_NO_AEH
+ #include "dpexcept.h"
++#endif
+ #include "launchparams.h"
+ 
+ #include "ptimer.h"
+@@ -842,5 +844,5 @@ static void dp_openHdl_cb(
+ 			}
+-			if (h == dp->hMaster) {
+-				dp_session_t sess;
++			if (h == dp->hMaster && !dp->closing) {
++				dp_session_t sess = dp->election_old_session;
+ 				dpGetSessionDesc(dp, &sess, 0);
+ 				DPRINT(("dp_openHdl_cb: master h:%x closed; flags %x\n", h, sess.flags));
+@@ -852,5 +854,4 @@ static void dp_openHdl_cb(
+ 					dp->pleaseClose = TRUE;
+ 
+-				} else if (!dp->closing
+-					   &&  (firstId != dp_ID_NONE)) {
++				} else if (firstId != dp_ID_NONE) {
+ 					/* If session was already joined, find new master. */
+@@ -941,7 +943,7 @@ static void dp_openHdl_cb(
+ 			DPRINT(("dp_openHdl_cb: calling user callback\n"));
+ 			/* Pass handle as password field for now.  Yech. */
+ 			dp->openConn_callback((err != dp_RES_OK) ? NULL : adr,
+-				len, n_hdls, status, NULL, (char *)h, dp->openConn_context);
++				len, n_hdls, status, NULL, (char *)(uintptr_t)h, dp->openConn_context);
+ 		}
+ 		dp_assertValid(dp);
+ 	}
+@@ -1091,7 +1093,7 @@ DP_API int dp_unpack_session(dp_t *dp, const char *subkey, int subkeylen, const
+ 	if (len > 0)
+ 		memcpy(p->szUserField, userbuf+4, len);	
+ 
+-	len = buflen - ((int)q - (int)buf);
++	len = buflen - (size_t)(q - (const unsigned char *)buf);
+ 	if (len > 0) {
+ 		/* session has migrated.  Receive new master address. */
+ 		assert(len >= dp->dpio->myAdrLen);
+@@ -1104,7 +1106,7 @@ DP_API int dp_unpack_session(dp_t *dp, const char *subkey, int subkeylen, const
+ 
+ 	dprint_sess(dp, p, "dp_unpack_session (new)");
+ 	dp_assertValid(dp);
+-	return ((int)q - (int)buf);
++	return (q - (const unsigned char *)buf);
+ }
+ #else
+ 
+@@ -1295,7 +1297,7 @@ static int dp_unpack_host(dpid_t firstId, int myAdrLen, const char *buf, dp_host
+ 	printAdr(myAdrLen, p->iadr);
+ 
+ 	/* Depending upon the size of this host a second address could be embeded */
+-	if (length > ((int)q - (int)buf)) {
++	if (length > (q - (const unsigned char *)buf)) {
+ 		memcpy(p->iadr2, q, myAdrLen);
+ 		q += myAdrLen;
+ 
+@@ -1308,7 +1310,7 @@ static int dp_unpack_host(dpid_t firstId, int myAdrLen, const char *buf, dp_host
+ 	p->firstId = firstId;
+ 	DPRINT(("\n"));
+ 
+-	return ((int)q - (int)buf);
++	return (q - (const unsigned char *)buf);
+ }
+ 
+ /*----------------------------------------------------------------------
+@@ -1338,7 +1340,7 @@ static int dp_pack_host(int myAdrLen, const dp_host_t *p, char *buf)
+ 		printAdr(myAdrLen, p->iadr2);
+ 	}
+ 	DPRINT(("\n"));
+-	return ((int)q - (int)buf);
++	return (q - (const char *)buf);
+ }
+ 
+ /*----------------------------------------------------------------------
+@@ -1421,7 +1423,7 @@ int dp_unpack_playerId(dpid_t id, const char *buf, dp_playerId_t *p)
+ 	DPRINT(("dp_unpack_playerId(id %d): name %s\n", id, p->name));
+ #endif
+ 
+-  return ((int)q - (int)buf);
++  return (q - (const unsigned char *)buf);
+ }
+ 
+ /*--------------------------------------------------------------------------
+@@ -2012,6 +2014,7 @@ dp_myplayers_cb(
+ 		if (err != dp_RES_OK)
+ 			DPRINT(("dp_myplayers_cb: dptab_delete returns err:%d\n", err));
+ 	}
++	return 0;
+ }
+ 
+ /*----------------------------------------------------------------------
+@@ -3399,7 +3402,7 @@ DP_API dp_result_t dpCommThaw(dp_t **pdp, FILE *thawfp, dpCommThawCallback_t cb,
+ 	if (params.OpenAddresses[0]) {
+ 		DPRINT(("dpCommThaw: Open Addresses %s\n", params.OpenAddresses));
+ 		params.commInitReq.flags |= comm_INIT_FLAGS_CONN_ADDR;
+-		params.commInitReq.dialing_method = (int) params.OpenAddresses;
++		params.commInitReq.dialing_method = (intptr_t) params.OpenAddresses;
+ 	}
+ 
+ 	/* Load Activenet. */
+@@ -3791,6 +3794,8 @@ DP_API dp_result_t dpCreate(
+ 	dpio_err = dpio_create(&dp->dpio, transport, params, &dp->now, NULL);
+ 	if ((dpio_err != comm_STATUS_OK_AM_MASTER) && (dpio_err != dp_RES_OK)) {
+ 		DPRINT(("dpCreate: dpio_create fails, err:%d\n", dpio_err));
++		assoctab_destroy(dp->election_votes);
++		dp_FREE(dp);
+ 		return dpio_err;
+ 	}
+ 	/* reset dp->now in case dpio_create took a long time */
+@@ -3908,6 +3913,16 @@ DP_API dp_result_t dpDestroy(
+ 
+ 	dptab_destroy(dp->dt);
+ 	dpio_destroy(dp->dpio, flags);
++	if (dp->sessionContexts) {
++		int i;
++		for (i = 0; i < dynatab_size(dp->sessionContexts); ++i) {
++			dp_sessionContext_t **session = dynatab_subscript(dp->sessionContexts, i);
++			dp_FREE(*session);
++		}
++		dynatab_destroy(dp->sessionContexts);
++	}
++	if (dp->dpid2commHdl)
++		assoctab_destroy(dp->dpid2commHdl);
+ 	assoctab_destroy(dp->hdl2sess);
+ 
+ 	assoctab_destroy(dp->election_votes);
+@@ -4003,7 +4018,7 @@ DP_API dp_result_t dpResolveHostname(
+ 		int i;
+ 		dp_serverInfo_t *server;
+ 		char subkey[dptab_KEY_MAXLEN];
+-		int serverlen;
++		size_t serverlen;
+ 		int subkeylen;
+ 		for (i = 0; i < dptab_tableSize(dp->serverpings); i++) {
+ 			if (dptab_get_byindex(dp->serverpings, i, (void **)&server,
+@@ -4090,12 +4105,14 @@ static dp_result_t dp_setSessionTablePeer(
+ 			return err;
+ 		}
+ 
++#ifndef ANET_NO_AEH
+ 		err = dp_publishExceptions(dp->dt, h, NULL);
+ 		if (err != dp_RES_OK && err != dp_RES_EMPTY) {
+ 			DPRINT(("dp_setSessionTablePeer: can't publish exceptions, err:%d\n", err));
+ 			dp_assertValid(dp);
+ 			return err;
+ 		}
++#endif
+ 	}
+ 
+ 	dp_assertValid(dp);
+@@ -4836,11 +4853,14 @@ dp_result_t DP_APIX dp_addClient(dp_t *dp, playerHdl_t src,
+ 		DPRINT(("dp_addClient: can't addPublisher, err:%d\n", err));
+ 		return err;
+ 	}
++	#ifndef ANET_NO_AEH
+ 	err = dp_subscribeExceptions(dp->dt, src);
+ 	if (err != dp_RES_OK) {
+ 		DPRINT(("dp_addClient: can't subscribeExceptions, err:%d\n", err));
+ 		return err;
+ 	}
++#endif
++	return dp_RES_OK;
+ }
+ 
+ /*----------------------------------------------------------------------
+@@ -5175,7 +5195,7 @@ dpHandleJoinSession(
+ 		char subkey[dp_KEY_MAXLEN];
+ 		int subkeylen = 2;
+ 		char *buf;
+-		int buflen;
++		size_t buflen;
+ 
+ 		host.firstId = (dpid_t) (dp_PLAYERS_PER_HOST * sp->hostid++);
+ 		/* Wrap dpids around at dp_MAXDPIDS back to dp_FIRST_DPID 
+@@ -5770,6 +5789,7 @@ static dp_result_t initOpenSession(dp_t *dp, dp_session_t *s, dp_session_t *sess)
+ 			sess->flags |= dp_SESSION_FLAGS_ENABLE_PLAYERVARS;
+ 		if (s->flags & dp_SESSION_FLAGS_ISLOBBY)
+ 			sess->flags |= dp_SESSION_FLAGS_ISLOBBY;
++		sess->flags |= s->flags & dp_SESSION_FLAGS_MIGRATE_FORBIDDEN;
+ 
+ 		/*
+ 		 * All new versions suport dualaddress so hard code it
+@@ -7102,29 +7122,14 @@ DP_API dp_result_t dpDestroyPlayer(
+ 	subkey[1] = (char) dpGETSHORT_SECONDBYTE(id);
+ 	subkeylen = 2;
+ 
+ 	err = dptab_delete(dp->dt, dp->myplayers, subkey, subkeylen);
++	/* A remote player is only present in the master's session table. */
++	if (err == dp_RES_EMPTY && dpIsMaster(dp))
++		err = dptab_delete(dp->dt, dp->players, subkey, subkeylen);
+ 	if (err != dp_RES_OK) {
+ 		DPRINT(("dpDestroyPlayer: err:%d\n", err));
+ 	}
+ 
+-#if 0
+-	/* When we delete from myplayers, dp_myplayers_cb handles deleting 
+-	 * from players.
+-	 * Originally, the only way for players to disappear from the player
+-	 * table was if the machine that created the player deleted the player 
+-	 * from his myplayers table; this deletion would propagate to the host's
+-	 * players table, thence to everybody's player table.
+-	 * On the host, the myplayers table didn't propagate to the players table,
+-	 * so we had to delete from the players table manually.
+-	 */
+-	if (dpIsMaster(dp)) {
+-		err = dptab_delete(dp->dt, dp->players, subkey, subkeylen);
+-		if (err != dp_RES_OK) {
+-			DPRINT(("dpDestroyPlayer: err:%d\n", err));
+-		}
+-	}
+-#endif
+-
+ 	dp_assertValid(dp);
+ 	return err;
+ }
+@@ -8228,7 +8233,7 @@ static dp_result_t dp_election_become_master(dp_t *dp, dpid_t winner_id)
+ 	 */
+ 	sp->hostid = (highest_id / dp_PLAYERS_PER_HOST) + 2;
+ 	DPRINT(("dp_election_become_master: new players will start at id:%d\n", sp->hostid * dp_PLAYERS_PER_HOST));
+-	{	int i; int len; int subkeylen;
++	{	int i; size_t len; int subkeylen;
+ 		char subkey[dptab_KEY_MAXLEN];
+ 		char *buf;
+ 		subkeylen = 2;
+@@ -8804,5 +8809,5 @@ static void dpElectMaster(
+ {
+ 	dpid_t lowest;
+-	dp_session_t sess;
++	dp_session_t sess = dp->election_old_session;
+ 	dp_election_vote_t *pvote;
+ 	
+@@ -8811,14 +8816,9 @@ static void dpElectMaster(
+ 
+ 	/* If the session can't be migrated, kill it */
+ 	dpGetSessionDesc(dp, &sess, 0);
+-	if (0 && sess.flags & dp_SESSION_FLAGS_MIGRATE_FORBIDDEN) {	/* FIXME!!! */
+-		dpSendSessionLostPacket(dp);
+-
+-		/* Close the session */
+-		dpClose(dp);
+-
+-		/* Nothing more to do here... */
+-		dp_assertValid(dp);
++	if (sess.flags & (dp_SESSION_FLAGS_ISSERVER | dp_SESSION_FLAGS_MIGRATE_FORBIDDEN)) {
++		/* Close from dp_receive, not from an election/handle callback. */
++		dp->pleaseClose = TRUE;
+ 		return;
+ 	}
+ 
+@@ -9161,7 +9166,7 @@ dp_result_t dp_uid2sessid(dp_t *dp, dp_uid_t uid, char *sessidbuf, int *sessidle
+ 	char subkey[dptab_KEY_MAXLEN];
+ 	char *pbuf;
+ 	dp_result_t err;
+-	int len;
++	size_t len = 0;
+ 
+ 	subkey[0] = dpGETLONG_FIRSTBYTE(uid);
+ 	subkey[1] = dpGETLONG_SECONDBYTE(uid);
+@@ -9178,7 +9183,7 @@ dp_result_t dp_uid2sessid(dp_t *dp, dp_uid_t uid, char *sessidbuf, int *sessidle
+ 		memcpy(sessidbuf, pbuf, len - 2);
+ 		*sessType = dpMAKESHORT(pbuf[len - 2], pbuf[len - 1]);
+ 	}
+-	*sessidlen = len - 2;
++	*sessidlen = err == dp_RES_OK ? (int)len - 2 : 0;
+ 	return err;
+ }
+ 
+@@ -9389,8 +9389,9 @@ static dp_result_t dp_receive(
+ 	 */
+-	if (dp->pleaseClose) {
++	/* Deliver queued player deletions while the session is still open. */
++	if (dp->pleaseClose && !dpio_localQ_npkts(dp->dpio)) {
+ 		DPRINT(("dpReceive: closed session\n"));
+ 		dp->pleaseClose = FALSE;
+-		dpClose(dp);
+ 		dpSendSessionLostPacket(dp);
++		dpClose(dp);
+ 		return dp_RES_AGAIN;
+ 	}
+@@ -9645,7 +9650,7 @@ static dp_result_t dp_receive(
+ 			char subkey[dptab_KEY_MAXLEN];
+ 			int subkeylen = 0;
+ 			char *buf;
+-			int buflen;
++			size_t buflen;
+ 			int idoffset = (dpid_t)pkt->body.pData.id - firstId;
+ 			subkey[subkeylen++] = (char) dpGETSHORT_FIRSTBYTE(idoffset);
+ 			subkey[subkeylen++] = (char) dpGETSHORT_FIRSTBYTE(pkt->body.pData.key);
+diff --git a/src/dp/dpexcept.c b/src/dp/dpexcept.c
+index 0fae200..46bbad2 100644
+--- a/src/dp/dpexcept.c
++++ b/src/dp/dpexcept.c
+@@ -1,3 +1,13 @@
++#ifdef ANET_NO_AEH
++#include "dp.h"
++DP_API dp_result_t DP_APIX dpReportAssertionFailure(int line, char *file, char *text)
++{
++	(void)line;
++	(void)file;
++	(void)text;
++	return dp_RES_UNIMPLEMENTED;
++}
++#else
+ /* 
+ Copyright (C) 1995-2001 Activision, Inc.
+ 
+@@ -637,3 +647,5 @@ DP_API dp_result_t dpReportAssertionFailure(int lineno, char *file, char *linetx
+ 
+ 	return err;
+ }
++
++#endif
+diff --git a/src/dp/dpio.c b/src/dp/dpio.c
+index 2b0ac7e..fee62e3 100644
+--- a/src/dp/dpio.c
++++ b/src/dp/dpio.c
+@@ -470,6 +470,9 @@ MSVC's warning level is set to 4.
+ #include <stdlib.h>
+ #include <ctype.h>
+ #include <limits.h>
++#ifdef UNIX
++#include <unistd.h>
++#endif
+ 
+ #include "dp.h"
+ #include "dpmem.h"
+@@ -1606,6 +1609,15 @@ dp_result_t dpio_create(dpio_t **pdpio, const dp_transport_t *transportDLLname,
+ 		else
+ 			memset((char *)&dpio->commInitReq, 0, sizeof(dpio->commInitReq));
+ 
++#if defined(ANET_STATIC) || defined(ANET_PREFIXED_UDP)
++		if (!commInitReq) {
++			comm_driverInfo_t info;
++			if (dpGetTransportInfo(transportDLLname, &info) == dp_RES_OK &&
++				!(info.capabilities & comm_DRIVER_NO_BROADCAST))
++				dpio->commInitReq.portnum = 0x52A1 + commapi_NET_PORTOFFSET + 1;
++		}
++#endif
++
+ 		/* ini file can override UDP port number selected by program */
+ 		dpini_findSection("Debug");
+ 		s = dpini_readParameter("portnum", FALSE);
+@@ -1644,11 +1656,13 @@ dp_result_t dpio_create(dpio_t **pdpio, const dp_transport_t *transportDLLname,
+ 	err = dpLoadDLL(dpio, &dpio->transportDLLname);
+ 	if (err != dp_RES_OK) {
+ 		DPRINT(("dpCreate: dpLoadDLL returns %d\n", err));
++		q_destroy(dpio->localMsgQ);
++		assoctab_destroy(dpio->conns);
+ 		dp_FREE(dpio);
+ 		return err;
+ 	}
+ 
+-#ifdef UNIX
++#if defined(UNIX) && !defined(ANET_PREFIXED_UDP)
+ 	/* Allocate Transport data (need to to test to see if this function exists in driver ! */
+ 	{
+ 		commAllocReq_t	req;
+@@ -1693,7 +1707,7 @@ dp_result_t dpio_create(dpio_t **pdpio, const dp_transport_t *transportDLLname,
+ 		int ok;
+ 
+ 		paramReq.param_num = comm_PARAM_DPRINTF;
+-		paramReq.param_value = (long)dp_dprintf; 
++		paramReq.param_value = (intptr_t)dp_dprintf;
+ 		paramReq.reqLen = sizeof(paramReq);
+ 		ok = commSetParam(&paramReq, NULL, dpio->commPtr);
+ 		DPRINT(("dpio_create: before commInit: commSetParam (comm_PARAM_DPRINTF,) returns ok=%d\n", ok));
+@@ -1701,6 +1715,8 @@ dp_result_t dpio_create(dpio_t **pdpio, const dp_transport_t *transportDLLname,
+ 	if (!commInit(&dpio->commInitReq, &commInitResp, dpio->commPtr)) {
+ 		DPRINT(("Unable to init comm system, error: %d\n", commInitResp.status));
+ 		dpUnloadDLL(dpio);
++		q_destroy(dpio->localMsgQ);
++		assoctab_destroy(dpio->conns);
+ 		dp_FREE(dpio);
+ 		if (commInitResp.status == comm_STATUS_BUSY)
+ 			return dp_RES_MODEM_BUSY;
+@@ -1726,7 +1742,7 @@ dp_result_t dpio_create(dpio_t **pdpio, const dp_transport_t *transportDLLname,
+ 		int ok;
+ 
+ 		paramReq.param_num = comm_PARAM_DPRINTF;
+-		paramReq.param_value = (long)dp_dprintf; 
++		paramReq.param_value = (intptr_t)dp_dprintf;
+ 		paramReq.reqLen = sizeof(paramReq);
+ 		ok = commSetParam(&paramReq, NULL, dpio->commPtr);
+ 		DPRINT(("dpio_create: commSetParam (comm_PARAM_DPRINTF,) returns ok=%d\n", ok));
+@@ -2296,6 +2312,15 @@ playerHdl_t dpio_openHdl2(dpio_t *dpio, void *adr, void *adr2)
+ 	data[1] = (unsigned char) dpio->myAdrLen;
+ 	memcpy(&data[2], dpio->myAdr, dpio->myAdrLen);
+ 	memcpy(&data[2+dpio->myAdrLen], adr, dpio->myAdrLen);
++#ifdef ANET_STATIC
++	/* The static UDP drivers canonicalize loopback addresses on open. */
++	if (dpio->myAdrLen == 6 && ((const unsigned char *)adr)[0] == 127) {
++		unsigned char endpoint[dp_MAX_ADR_LEN];
++		int length = sizeof(endpoint);
++		if (dpio_hdl2adr(dpio, h, endpoint, &length) == dp_RES_OK && length == dpio->myAdrLen)
++			memcpy(&data[2+dpio->myAdrLen], endpoint, length);
++	}
++#endif
+ 	mycap = dpio_REMCAP_NEWTAB | dpio_REMCAP_GATHER;
+ 	if (dpio->driverinfo->capabilities & comm_DRIVER_JUMBO_PACKETS)
+ 		mycap |= dpio_REMCAP_JUMBO_PACKETS;
+diff --git a/src/dp/dpprivy.c b/src/dp/dpprivy.c
+index 8ad26fb..4f9a9d9 100644
+--- a/src/dp/dpprivy.c
++++ b/src/dp/dpprivy.c
+@@ -114,12 +114,12 @@ void readSwap(const void **bp, void *dat, unsigned int size)
+ void writeSwap(void **bp, const void *dat, unsigned int size)
+ {
+ 	memcpy(*bp, dat, size);
+-	(unsigned char *)*bp += size;
++	*bp = (unsigned char *)*bp + size;
+ }
+ void readSwap(const void **bp, void *dat, unsigned int size)
+ {
+ 	memcpy(dat, *bp, size);
+-	(unsigned char *)*bp += size;
++	*bp = (const unsigned char *)*bp + size;
+ }
+ 
+ #endif
+diff --git a/src/dp/dpshutdn.c b/src/dp/dpshutdn.c
+index 58b3e30..bd4f367 100644
+--- a/src/dp/dpshutdn.c
++++ b/src/dp/dpshutdn.c
+@@ -71,7 +71,7 @@ DP_API dp_result_t DP_APIX dpShutdown(dp_t *dp, clock_t timeout, clock_t wait_af
+ 		} else if (dp->players) {
+ 			int i;
+ 			void *buf;
+-			int len;
++			size_t len;
+ 			char subkey[dp_KEY_MAXLEN];
+ 			int subkeylen;
+ 			dpid_t id;
+diff --git a/src/dp/dptab.c b/src/dp/dptab.c
+index 8447def..796670a 100644
+--- a/src/dp/dptab.c
++++ b/src/dp/dptab.c
+@@ -185,7 +185,7 @@
+ 
+ #include "dptab.h"
+ 
+-#define dptab_OFFSET_DELETE 0xffffffff		/* special value meaning delete */
++#define dptab_OFFSET_DELETE ((size_t)-1)		/* special value meaning delete */
+ #define dptab_SIZE_DELETE 0xff	/* special, means delete in send_small only */
+ 
+ #if 0
+@@ -2158,5 +2158,5 @@
+ --------------------------------------------------------------------------*/
+-static dptab_xfer_t *dptab_xfer_insert(dptab_peer_t *peer, dptab_table_t *table, int hops, char *subkey, int subkeylen, int offset)
++static dptab_xfer_t *dptab_xfer_insert(dptab_peer_t *peer, dptab_table_t *table, int hops, char *subkey, int subkeylen, size_t offset)
+ {
+ 	dptab_xfer_t *xfer, temp;
+ 	int j;
+@@ -3252,7 +3252,7 @@ dptab_handlePacket(dptab_t *dptab, playerHdl_t src, size_t len, void *buf)
+ 				/*body->hops,*/
+ 				src,
+ 				*(dptab->dpio->now)));
+-		xfer->crc = SwapBytes4(body->crc);
++		xfer->crc = (int32_t)SwapBytes4(body->crc);
+ 		xfer->xferid = body->xferid;	/* note: what if already there? */
+ 		if (xfer->allocated < var->len) {
+ 			void *p = var->buf;
+@@ -3415,7 +3415,7 @@ dptab_handlePacket(dptab_t *dptab, playerHdl_t src, size_t len, void *buf)
+ 		/* The variable has arrived! Obey the value change it carries.
+ 		 * Don't echo to other machines!
+ 		 */
+-		long newcrc = dp_crc32((unsigned char *)var->buf, var->len);
++		long newcrc = (int32_t)dp_crc32((unsigned char *)var->buf, var->len);
+ 		dptab_table_t *table;
+ 		if (newcrc != xfer->crc) {
+ 			DPRINT(("dptab_handlePacket: bad crc %x, expected %x!\n",
+@@ -3536,7 +3536,10 @@ dptab_tableRef_thaw(
+ 		DPRINT(("tableR ?? starts at %ld file-bytes\n", pos));
+ 		DPRINT(("tableR ?? ends at %ld file-bytes\n", ftell(fp)));
+ 	} else {
+-		condition(tkeylen <= dptab_KEY_MAXLEN, "invalid key length");
++		if (tkeylen < 0 || tkeylen > dptab_KEY_MAXLEN) {
++			DPRINT(("dptab_tableRef_thaw: invalid key length %d.\n", tkeylen));
++			return dp_RES_BAD;
++		}
+ 		if (fread(tkey, sizeof(char), tkeylen, fp) != (size_t)tkeylen) {
+ 			DPRINT(("dptab_tableRef_thaw: can't read key.\n"));
+ 			return dp_RES_BAD;
+@@ -3701,6 +3704,10 @@ dptab_table_thaw(
+ 		DPRINT(("dptab_table_thaw: can't read details\n"));
+ 		return dp_RES_BAD;	/* Invalid file */
+ 	}
++	if (keylen < 0 || keylen > dptab_KEY_MAXLEN) {
++		DPRINT(("dptab_table_thaw: invalid keylen %d\n", keylen));
++		return dp_RES_BAD;	/* Incompatible or corrupt file (e.g. 32-bit servers.dat) */
++	}
+ 	if ((fread(key, sizeof(char), keylen, fp) != (size_t) keylen) ||
+ 			(fread(&vars_used, sizeof(int), 1, fp) != 1) ||
+ 			(fread(&subs_used, sizeof(int), 1, fp) != 1)) {
+@@ -3905,6 +3912,7 @@ dptab_xfer_thaw(
+ 	if ((fread(&(temp->cur_offset), sizeof(size_t), 1, fp) != 1) ||
+ 		(fread(&(temp->crc), sizeof(long), 1, fp) != 1) ||
+ 		(fread(&(temp->subkeylen), sizeof(int), 1, fp) != 1) ||
++		(temp->subkeylen < 0 || temp->subkeylen > dptab_KEY_MAXLEN) ||
+ 		(fread(temp->subkey, sizeof(char), temp->subkeylen, fp) !=
+ 									(size_t)(temp->subkeylen)) ||
+ 		(fread(&(temp->hops), sizeof(int), 1, fp) != 1)) {
+@@ -4100,6 +4108,7 @@ dptab_peer_thaw(
+ 		char pkeylen;				/* Length of pubs' key */
+ 		/* Read key and keylengths. */
+ 		if ((fread(&pkeylen, sizeof(char), 1, fp) != 1) ||
++			(pkeylen < 0 || pkeylen > dptab_KEY_MAXLEN) ||
+ 			(fread(pkey, sizeof(char), pkeylen, fp) != (size_t)pkeylen)) {
+ 			DPRINT(("dptab_peer_thaw: can't read pub %d.\n",i));
+ 			return dp_RES_BAD;
+diff --git a/src/linux/uudp/uudps.c b/src/linux/uudp/uudps.c
+index be35c3b..adfb059 100644
+--- a/src/linux/uudp/uudps.c
++++ b/src/linux/uudp/uudps.c
+@@ -62,6 +62,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ #include <arpa/inet.h>
+ #include <fcntl.h>
+ 
++#define validateComm ANET_DRIVER(validateComm)
+ #include "commapi.h"
+ 
+ #include "dictset.h"
+@@ -120,10 +121,13 @@ typedef struct sockaddr_in sockaddr_in;
+ typedef struct sockaddr sockaddr;
+ 
+ /* Holds an IP address and port */
++#include "dppack1.h"
+ typedef struct addr_s {
+-	u_long addr PACK;	/* in network order */
++	uint32_t addr PACK;	/* in network order */
+ 	u_short port PACK;	/* in network order */
+ } addr_t;
++#include "dpunpack.h"
++_Static_assert(sizeof(addr_t) == 6, "UDP wire address must be six bytes");
+ 
+ /* Second address of a peer (can assume it's his private, internal adr) */
+ typedef struct uudps_peer2_s {
+@@ -207,7 +211,7 @@ commNoOp(
+ 	commNoOpResp_t* resp,	/* (output) status */
+ 	void *commPtr)
+ {
+-	comm_t *comm = (comm_t *) commPtr;
++	comm_t *comm = *(comm_t **)commPtr;
+ 	commNoOpResp_t	respDummy;
+ 
+ 	DPRINT(("commNoOp: uudps\n"));
+@@ -246,97 +250,30 @@ commNoOp(
+ 
+  Returns TRUE on success, FALSE on failure.
+ --------------------------------------------------------------------------*/
+-static int				/* success boolean */
+-gethostaddr(
+-	addr_t* address)	/*(output) our address */
++static int gethostaddr(addr_t* address)
+ {
+-	char *me;
+-
+-	/* Check parameters */
+-	assert(NULL != address);
+-
+-	/* Check the environment, and then the system's data */
+-	if ((me = (char *) getenv("UUDP_HOSTNAME"))) {
+-		address->addr = inet_addr(me);
+-	} else {
+-		char my_name[HOSTNAMELEN];
+-		int err;
+-		err = gethostname(my_name, HOSTNAMELEN);
+-		if(err != SOCKET_ERROR) {
+-			struct hostent *hp = gethostbyname(my_name);
+-			if (NULL != hp) {
+-				memcpy(&(address->addr), hp->h_addr_list[0], hp->h_length);
+-			} else {
+-				DPRINT(("gethostaddr: gethostbyname %s fails; errno %d\n", my_name, errno));
+-				return FALSE;
+-			}
+-		}
+-	}
+-	return TRUE;
+-}
+-
+-
+-
+-/*-------------------------------------------------------------------------
+- Allocate a comm structure and initialize it
+--------------------------------------------------------------------------*/
+-int cdecl commAlloc(commAllocReq_t *req, commAllocResp_t *resp)
+-{
+-	comm_t	*comm;
+-	commAllocResp_t respDummy;
+-
+-	/*
+-	 * protect against NULL arguments
+-	 */
+-	assert(NULL != req);
+-
+-	if (NULL == resp)
+-	{
+-		resp = &respDummy;
+-	}
+-   
+-   	DPRINT(("commAlloc: allocating %d bytes for comm_t\n", sizeof (comm_t)));
+-	       
+-	comm = dp_MALLOC(sizeof (comm_t));
+-   
+-	if (!comm)
+-	{
+-	   	DPRINT(("commAlloc: failed to allocate memory\n"));
+-		resp->status = comm_STATUS_MEMORY;
+-		return (FALSE);
+-	}
+-
+-	/*
+-	 * Initialize the structure
+-	 */
+-	DPRINT(("commAlloc: Initializing structure\n"));
+-
+-   	comm->magic = COMM_MAGIC;
+-	comm->uudp_sock = SOCKET_ERROR;
+-	comm->uudp_handles = NULL;
+-	comm->uudp_secondary = NULL;
+-	comm->uudp_myHdl = dcst_INVALID_KEY;
+-	comm->uudp_broadcastHdl = dcst_INVALID_KEY;
+-	comm->uudp_rxWait = 1;
+-	comm->sessinfo = NULL;
+-
+-#ifdef LOGPKT_ENABLED
+-	comm->logpkt_fp = NULL;
+-#endif
+-
+-	/*
+-	 * Store the pointer
+-	 */
+-	*req->ptr = comm;
+-	resp->status = comm_STATUS_OK;
+-
+-   	assert(validateComm(*req->ptr));
+-   
+-	return (TRUE);
++	struct sockaddr_in target = {0}, local = {0};
++	socklen_t length = sizeof(local);
++	const int broadcast = 1;
++	const char *override = getenv("UUDP_HOSTNAME");
++	int fd, ok;
++	if (override)
++		return inet_pton(AF_INET, override, &address->addr) == 1;
++	fd = socket(AF_INET, SOCK_DGRAM, 0);
++	if (fd < 0)
++		return FALSE;
++	target.sin_family = AF_INET;
++	target.sin_addr.s_addr = htonl(INADDR_BROADCAST);
++	target.sin_port = htons(UUDP_SOCKET_DEFAULT);
++	ok = setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast)) == 0 &&
++		connect(fd, (const sockaddr *)&target, sizeof(target)) == 0 &&
++		getsockname(fd, (sockaddr *)&local, &length) == 0;
++	close(fd);
++	if (ok)
++		address->addr = local.sin_addr.s_addr;
++	return ok;
+ }
+ 
+-
+-
+ /*-------------------------------------------------------------------------
+  Initialize the communications layer.
+ -------------------------------------------------------------------------*/
+@@ -346,132 +283,68 @@ commInit(
+ 	commInitResp_t* resp,	/* (output) status */
+ 	void *commPtr)				/* comm context */
+ {
+-	sockaddr_in sockAddr;
++	sockaddr_in sockAddr = {0};
+ 	commInitResp_t respDummy;
+ 	addr_t addr;
+-	uudps_peer2_t addr2;
+-	u_short port;	/* in host byte ordering */
+-	comm_t	*comm = (comm_t *) commPtr;
+-
+-	DPRINT(("commInit: uudps\n"));
++	socklen_t addrlen = sizeof(sockAddr);
++	const int broadcast = 1;
++	comm_t *comm;
+ 
+-	/* Protect against invalid arguments */
+-	assert(validateComm(comm));
+-	assert(NULL != req);
+-	if (NULL == resp)
++	if (!resp)
+ 		resp = &respDummy;
+-	if(NULL == req) {
+-		DPRINT(("commInit: NULL req\n"));
+-		resp->status = comm_STATUS_BUG;
++	if (!req || !commPtr || req->portnum < 0 || req->portnum > UINT16_MAX) {
++		resp->status = comm_STATUS_BAD;
+ 		return FALSE;
+ 	}
+-
+-	/* Set up handles dictionary */
+-	comm->uudp_handles = dcstCreate(sizeof(addr_t), MAX_HANDLES, MAX_HANDLES/3);
+-	if(NULL == comm->uudp_handles) {
+-		DPRINT(("commInit: Unable to allocate dict.\n"));
++	comm = calloc(1, sizeof(*comm));
++	if (!comm) {
+ 		resp->status = comm_STATUS_MEMORY;
+ 		return FALSE;
+ 	}
++	comm->magic = COMM_MAGIC;
++	comm->uudp_rxWait = 0;
++	comm->uudp_handles = dcstCreate(sizeof(addr_t), MAX_HANDLES, MAX_HANDLES/3);
+ 	comm->uudp_secondary = dcstCreate(sizeof(uudps_peer2_t), MAX_HANDLES, MAX_HANDLES/3);
+-	if(NULL == comm->uudp_secondary) {
+-		dcstDestroy(comm->uudp_handles);
+-		DPRINT(("commInit: Unable to allocate dict2.\n"));
+-		resp->status = comm_STATUS_MEMORY;
+-		return FALSE;
+-	}
+-
+-	/* Get requested port number */
+-	port = req->portnum;
+-#if 0
+-	if(0 == port)		/* For backwards compatibility */
+-		port = UUDP_SOCKET_DEFAULT;
+-	else if(comm_PORT_ANY == port)
+-#endif
+-	if(comm_PORT_ANY == port)
+-		port = UUDP_SOCKET_ANY;
+-
+-	/* create the datagram socket */
+ 	comm->uudp_sock = socket(AF_INET, SOCK_DGRAM, 0);
+-	if (comm->uudp_sock < 0) {
+-		DPRINT(("commInit: socket < 0\n"));
+-		dcstDestroy(comm->uudp_handles);
+-		dcstDestroy(comm->uudp_secondary);
+-		resp->status = comm_STATUS_FULL;
+-		return FALSE;
+-	}
+-
+-	/* Enable broadcast on that socket */
+-	{
+-		int allow_broadcast = TRUE;
+-		setsockopt(comm->uudp_sock, SOL_SOCKET, SO_BROADCAST,
+-				(char *) &allow_broadcast, sizeof(allow_broadcast));
+-	}
+-
+-	/* Set the socket to non-blocking if nowait mode is enabled */
+-	{
+-		int flags;
+-		flags = fcntl(comm->uudp_sock, F_GETFL, 0);
+-		flags |= O_NONBLOCK;
+-		fcntl(comm->uudp_sock, F_SETFL, flags);
+-	}
+-
+-	/* Set up a sockaddr to listen on port */
++	resp->status = comm_STATUS_MEMORY;
++	if (!comm->uudp_handles || !comm->uudp_secondary || comm->uudp_sock < 0)
++		goto failed;
++	resp->status = comm_STATUS_BUG;
+ 	sockAddr.sin_family = AF_INET;
+-	sockAddr.sin_addr.s_addr = INADDR_ANY;
+-	sockAddr.sin_port = htons(port);
+-	if (bind(comm->uudp_sock, (const sockaddr *)&sockAddr, sizeof(sockAddr))) {
+-		DPRINT(("commInit: bind failure\n"));
+-		dcstDestroy(comm->uudp_handles);
+-		dcstDestroy(comm->uudp_secondary);
+-		close(comm->uudp_sock);
+-		resp->status = comm_STATUS_BUG;
+-		return FALSE;
+-	}
+-
+-	/* determine the actual port number */
+-	if(UUDP_SOCKET_ANY == port) {
+-		int addrlen = sizeof(sockAddr);
+-		int err;
+-		memset(&sockAddr, 0, sizeof(sockAddr));
+-		err = getsockname(comm->uudp_sock, (sockaddr*)&sockAddr, (int *)&addrlen);
+-		if(SOCKET_ERROR == err)
+-			err = errno;
+-		else
+-			port = ntohs(sockAddr.sin_port);
+-	}
+-
+-	/* Set up packet logging */
++	sockAddr.sin_addr.s_addr = htonl(INADDR_ANY);
++	sockAddr.sin_port = htons((uint16_t)req->portnum);
++	if (setsockopt(comm->uudp_sock, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast)) != 0 ||
++		fcntl(comm->uudp_sock, F_SETFL, O_NONBLOCK) < 0 ||
++		bind(comm->uudp_sock, (const sockaddr *)&sockAddr, sizeof(sockAddr)) != 0 ||
++		getsockname(comm->uudp_sock, (sockaddr *)&sockAddr, &addrlen) != 0)
++		goto failed;
++
++	addr.addr = htonl(INADDR_BROADCAST);
++	addr.port = req->portnum ? sockAddr.sin_port : htons(UUDP_SOCKET_DEFAULT);
++	comm->uudp_broadcastHdl = dcstReplace(comm->uudp_handles, dcst_INVALID_KEY, &addr);
++	if (!gethostaddr(&addr))
++		goto failed;
++	addr.port = sockAddr.sin_port;
++	comm->uudp_myHdl = dcstReplace(comm->uudp_handles, dcst_INVALID_KEY, &addr);
++	if (comm->uudp_broadcastHdl == dcst_INVALID_KEY || comm->uudp_myHdl == dcst_INVALID_KEY)
++		goto failed;
+ #ifdef LOGPKT_ENABLED
+ 	comm->logpkt_fp = logPkt_open();
+ #endif
++	*(comm_t **)commPtr = comm;
++	req->portnum = ntohs(sockAddr.sin_port);
++	resp->status = comm_STATUS_OK;
++	return TRUE;
+ 
+-	/* Assign and save handle for broadcast address */
+-	addr.addr = -1;
+-	addr.port = htons(port);
+-	comm->uudp_broadcastHdl = dcstReplace(comm->uudp_handles, comm->uudp_broadcastHdl, &addr);
+-
+-	/* Assign and save handle for our address */
+-	if (!gethostaddr(&addr)) {
+-		DPRINT(("commInit: gethostaddr fail\n"));
++failed:
++	if (comm->uudp_sock >= 0)
+ 		close(comm->uudp_sock);
++	if (comm->uudp_handles)
+ 		dcstDestroy(comm->uudp_handles);
++	if (comm->uudp_secondary)
+ 		dcstDestroy(comm->uudp_secondary);
+-		resp->status = comm_STATUS_BUG;
+-		return FALSE;
+-	}
+-	addr.port = htons(port);
+-	comm->uudp_myHdl = dcstReplace(comm->uudp_handles, comm->uudp_myHdl, &addr);
+-
+-	/* Postconditions */
+-	assert(SOCKET_ERROR != comm->uudp_sock);
+-	assert(NULL != comm->uudp_handles);
+-	assert(dcst_INVALID_KEY != comm->uudp_myHdl);
+-	assert(dcst_INVALID_KEY != comm->uudp_broadcastHdl);
+-
+-	/* Return status */
+-	resp->status = comm_STATUS_OK;
+-	return TRUE;
++	free(comm);
++	return FALSE;
+ }
+ 
+ 
+@@ -484,7 +357,7 @@ commTerm(
+ 	commTermResp_t* resp,	/* (output) status */
+ 	void *commPtr)			/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 
+ 	DPRINT(("commTerm: uudps\n"));
+ 	(void) req;
+@@ -501,6 +374,7 @@ commTerm(
+ 	dcstDestroy(comm->uudp_secondary);
+ 	memset(comm, 0x00, sizeof (comm_t));
+ 	free(comm);
++	*(comm_t **)commPtr = NULL;
+ 
+ 	/* Return status */
+ 	if (resp != NULL)
+@@ -514,7 +388,7 @@ commTerm(
+ * readable so that ~\commdll\src\unix\dp\dpdll.c can implement
+ * its "horrible kluge".
+ */
+-comm_driverInfo_t uudp_commDriverInfo =
++static comm_driverInfo_t uudp_commDriverInfo =
+ {
+ 	comm_DRIVER_SIGNATURE,
+ 	sizeof(comm_driverInfo_t),
+@@ -522,7 +396,9 @@ comm_driverInfo_t uudp_commDriverInfo =
+ 	0x0100,							/* version */
+ 	(comm_DRIVER_IS_VISIBLE
+ 	| comm_DRIVER_ALLOWS_GAMELIST
++#ifndef TCP_LAN
+ 	| comm_DRIVER_NO_BROADCAST
++#endif
+ 	| comm_DRIVER_JUMBO_PACKETS),
+ 	0
+ };
+@@ -566,7 +442,7 @@ commPlayerInfo(
+ 	void *commPtr)				/* comm context */
+ {
+ 	commPlayerInfoResp_t respDummy;
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 
+ 	/* Protect against invalid arguments */
+ 	assert(validateComm(comm));
+@@ -653,7 +529,7 @@ commTxFull(
+ 	commTxFullResp_t* resp,	/* */
+ 	void *commPtr)			/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commTxFullReq_t reqDummy;
+ 	commTxFullResp_t respDummy;
+ 
+@@ -685,7 +561,7 @@ commTxPkt(
+ 	commTxPktResp_t* resp,	/* (output) status */
+ 	void *commPtr)			/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commTxPktResp_t	respDummy;
+ 	sockaddr_in sockAddr;
+ 	addr_t* pAddr;
+@@ -756,14 +632,13 @@ commPeekPkt(
+ 	commPeekPktResp_t* resp,	/* */
+ 	void *commPtr)			/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commPeekPktReq_t reqDummy;
+ 	commPeekPktResp_t respDummy;
+ 
+ 	DPRINT(("commPeekPkt:\n"));
+ 
+ 	/* Protect against invalid arguments */
+-	assert(validateComm(comm));
+ 	if (NULL == req)
+ 		req = memset(&reqDummy, 0, sizeof(*req));
+ 	if (NULL == resp)
+@@ -789,12 +664,12 @@ commRxPkt(
+ 	commRxPktResp_t* resp,	/* (output) packet size, status */
+ 	void *commPtr)			/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commRxPktResp_t	respDummy;
+ 	sockaddr_in sockAddr;
+ 	addr_t addr;
+ 	size_t nBytes;
+-	int fromlen;
++	socklen_t fromlen;
+ 
+ 	/* Protect against invalid arguments */
+ 	assert(validateComm(comm));
+@@ -910,11 +785,13 @@ commScanAddr(
+ 	commScanAddrResp_t* resp,	/* (output) addr len, status */
+ 	void *commPtr)				/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commScanAddrResp_t respDummy;
+-	u_long adr;
++	uint32_t adr;
+ 	u_short port = UUDP_SOCKET_DEFAULT;
+-	char *pc;
++	char hostname[HOSTNAMELEN];
++	const char *separator;
++	size_t length;
+ 
+ 	/* Protect against invalid arguments */
+ 	assert(validateComm(comm));
+@@ -933,29 +810,34 @@ commScanAddr(
+ 
+ 	DPRINT(("commScanAddr(%s):\n", req->printable));
+ 
+-	/* Strip port from req's string */
+-	for(pc = req->printable; *pc != '\0'; pc++) {
+-		if(':' == *pc) {
+-			*pc = '\0';
+-			*pc++;
+-			if(*pc != '\0')
+-				port = (unsigned short) atoi(pc);
+-			break;
++	separator = strchr(req->printable, ':');
++	length = separator ? (size_t)(separator - req->printable) : strlen(req->printable);
++	if (!length || length >= sizeof(hostname)) {
++		resp->status = comm_STATUS_BAD;
++		return FALSE;
++	}
++	memcpy(hostname, req->printable, length);
++	hostname[length] = '\0';
++	if (separator) {
++		char *end;
++		unsigned long number = strtoul(separator + 1, &end, 10);
++		if (!number || number > UINT16_MAX || *end) {
++			resp->status = comm_STATUS_BAD;
++			return FALSE;
+ 		}
++		port = (u_short)number;
+ 	}
+-
+-	/* Convert address if it's in numeric format (e.g., 255.255.255.255) */
+-	adr = inet_addr(req->printable);
++	adr = inet_addr(hostname);
+ 
+ 	/* Get address from name if not numeric */
+ 	if (adr == INADDR_NONE) {
+ 		struct hostent *he;
+-		he = gethostbyname(req->printable);
++		he = gethostbyname(hostname);
+ 		if (NULL == he) {
+ 			resp->status = comm_STATUS_BAD;
+ 			return FALSE;
+ 		}
+-		memcpy(&adr, he->h_addr, sizeof(u_long));
++		memcpy(&adr, he->h_addr, sizeof(adr));
+ 	}
+ 
+ 	/* Save and return */
+@@ -986,7 +868,7 @@ commPrintAddr(
+ 	commPrintAddrResp_t* resp,  /* (output) status */
+ 	void *commPtr)				/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commPrintAddrResp_t respDummy;
+ 	char * strAddr;
+ 	char strPort[128];
+@@ -1046,7 +928,7 @@ commSayBye(
+ 	commSayByeResp_t* resp,	/* */
+ 	void *commPtr)			/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commSayByeResp_t		respDummy;
+ 
+ 	DPRINT(("commSayBye:\n"));
+@@ -1094,7 +976,7 @@ commSayHi(
+ 	commSayHiResp_t* resp,	/* (output) handle, status */
+ 	void *commPtr)				/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commSayHiResp_t respDummy;
+ 
+ 	DPRINT(("commSayHi: uudps\n"));
+@@ -1154,14 +1036,13 @@ commGroupAlloc(
+ 	commGroupAllocResp_t* resp,	/* */
+ 	void *commPtr)				/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commGroupAllocReq_t reqDummy;
+ 	commGroupAllocResp_t respDummy;
+ 
+ 	DPRINT(("commGroupAlloc:\n"));
+ 
+ 	/* Protect against invalid arguments */
+-	assert(validateComm(comm));
+ 	if (NULL == req)
+ 		req = memset(&reqDummy, 0, sizeof(*req));
+ 	if (NULL == resp)
+@@ -1185,14 +1066,13 @@ commGroupFree(
+ 	commGroupFreeResp_t* resp,	/* */
+ 	void *commPtr)				/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commGroupFreeReq_t reqDummy;
+ 	commGroupFreeResp_t respDummy;
+ 
+ 	DPRINT(("commGroupFree:\n"));
+ 
+ 	/* Protect against invalid arguments */
+-	assert(validateComm(comm));
+ 	if (NULL == req)
+ 		req = memset(&reqDummy, 0, sizeof(*req));
+ 	if (NULL == resp)
+@@ -1215,14 +1095,13 @@ commGroupAdd(
+ 	commGroupAddResp_t* resp,	/* */
+ 	void *commPtr)				/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commGroupAddReq_t reqDummy;
+ 	commGroupAddResp_t respDummy;
+ 
+ 	DPRINT(("commGroupAdd:\n"));
+ 
+ 	/* Protect against invalid arguments */
+-	assert(validateComm(comm));
+ 	if (NULL == req)
+ 		req = memset(&reqDummy, 0, sizeof(*req));
+ 	if (NULL == resp)
+@@ -1244,7 +1123,7 @@ commSetParam(
+ 	commSetParamResp_t* resp,	/* */
+ 	void *commPtr)				/* comm context */
+ {
+-	comm_t	*comm = (comm_t *) commPtr;
++	comm_t	*comm = *(comm_t **)commPtr;
+ 	commSetParamReq_t	reqDummy;
+ 	commSetParamResp_t	respDummy;
+ 
+@@ -1252,7 +1131,6 @@ commSetParam(
+ 		req->reqLen, req->param_num, req->param_value, req->param_value2));
+ 
+ 	/* Protect against invalid arguments */
+-	assert(validateComm(comm));
+ 	if (NULL == req)
+ 		req = memset(&reqDummy, 0, sizeof(*req));
+ 	if (NULL == resp)
+@@ -1262,6 +1140,11 @@ commSetParam(
+ 		return FALSE;
+ 	}
+ 
++	if (!comm) {
++		resp->status = comm_STATUS_UNIMPLEMENTED;
++		return FALSE;
++	}
++
+ 	/* Get the parameter */
+ 	resp->status = comm_STATUS_UNIMPLEMENTED;
+ 	switch (req->param_num) {
+@@ -1304,3 +1187,14 @@ commSetParam(
+ 	/* Return success or failure */
+ 	return (resp->status == comm_STATUS_OK);
+ }
++
++int cdecl commEnumPorts(commEnumPortsReq_t *req, commEnumPortsResp_t *resp, void *commPtr)
++{
++	(void)req;
++	(void)commPtr;
++	if (!resp)
++		return FALSE;
++	resp->numports = 0;
++	resp->status = comm_STATUS_OK;
++	return TRUE;
++}
+diff --git a/src/score/scorerep.c b/src/score/scorerep.c
+index cccb137..bc147db 100644
+--- a/src/score/scorerep.c
++++ b/src/score/scorerep.c
+@@ -315,7 +315,7 @@ dp_result_t scorerep_toBuf(const scorerep_t *rep, long flags, dpid_t id, scorere
+ 		ASSERTMEM();
+ 		scorerep_ASSERT_VALID(rep);
+ 	} else {
+-		size_t len = (size_t)(pbuf - repbuf->buf) + nPlayers * (sizeof(long) + 2*sizeof(short));  /* length so far, without blobs */
++		size_t len = (size_t)(pbuf - repbuf->buf) + nPlayers * (sizeof(dp_uid_t) + 2*sizeof(short));  /* length so far, without blobs */
+ 		
+ 		if (len > scorerep_MAX_BUFLEN) {
+ 			DPRINT(("scorerep_toBuf: rep (nP:%d) is too large for repbuf\n", nPlayers));
+@@ -427,11 +427,11 @@ dp_result_t scorerep_fromBuf(scorerep_t *rep, const scorerep_buf_t *repbuf)
+ 	rep->id = dpMAKESHORT(pbuf[0], pbuf[1]);
+ 	pbuf += sizeof(short);
+ 	rep->uid = dpMAKELONG(pbuf[0], pbuf[1], pbuf[2], pbuf[3]);
+-	pbuf += sizeof(long);
++	pbuf += sizeof(dp_uid_t);
+ 	rep->leaverid = dpMAKESHORT(pbuf[0], pbuf[1]);
+ 	pbuf += sizeof(short);
+ 	rep->leaveruid = dpMAKELONG(pbuf[0], pbuf[1], pbuf[2], pbuf[3]);
+-	pbuf += sizeof(long);
++	pbuf += sizeof(dp_uid_t);
+ 	nPlayers = dpMAKESHORT(pbuf[0], pbuf[1]);
+ 	pbuf += sizeof(short);
+ 	ASSERTMEM();
+@@ -439,7 +439,7 @@ dp_result_t scorerep_fromBuf(scorerep_t *rep, const scorerep_buf_t *repbuf)
+ 	DPRINT(("scorerep_fromBuf: reading %d Players from buf:%s\n", nPlayers, hexstring(repbuf->buf, repbuf->len)));
+ 	if (nPlayers <= 0)
+ 		return dp_RES_EMPTY;
+-	if (repbuf->len < (size_t)(pbuf - repbuf->buf) + nPlayers*(sizeof(long) + 2*sizeof(short))) {
++	if (repbuf->len < (size_t)(pbuf - repbuf->buf) + nPlayers*(sizeof(dp_uid_t) + 2*sizeof(short))) {
+ 		DPRINT(("scorerep_fromBuf: repbuf->len:%d is too small for %d players.\n", repbuf->len, nPlayers));
+ 		return dp_RES_BAD;
+ 	}
+@@ -450,8 +450,8 @@ dp_result_t scorerep_fromBuf(scorerep_t *rep, const scorerep_buf_t *repbuf)
+ 	
+ 	ids = (short *)pbuf;
+ 	pbuf += sizeof(short) * nPlayers;
+-	uids = (long *)pbuf;
+-	pbuf += sizeof(long) * nPlayers;
++	uids = (dp_uid_t *)pbuf;
++	pbuf += sizeof(dp_uid_t) * nPlayers;
+ 	bloblens = (short *)pbuf;
+ 	pbuf += sizeof(short) * nPlayers;
+ 
+diff --git a/src/win/dp/enumapp.c b/src/win/dp/enumapp.c
+index e2f950c..305b336 100644
+--- a/src/win/dp/enumapp.c
++++ b/src/win/dp/enumapp.c
+@@ -426,6 +426,14 @@ static void showErr()
+  dp_RES_BAD if can't find updater dll (anet/dkupddll.dll).
+  dp_RES_USER_CANCELLED if user offered patch, but declined it.
+ -------------------------------------------------------------------------*/
++#ifdef ANET_STATIC
++DP_API dp_result_t DP_APIX dpDownloadUpdate(dp_t *dp, const dp_appParam_t *app)
++{
++    (void)dp;
++    (void)app;
++    return dp_RES_UNIMPLEMENTED;
++}
++#else
+ #define BIND_UPDATER_LATE
+ #include "..\3rdparty\updater\update.h"
+ 
+@@ -479,6 +487,7 @@ DP_API dp_result_t DP_APIX dpDownloadUpdate(dp_t *dp, const dp_appParam_t *app)
+ 	return dp_RES_EMPTY;
+ }
+ #endif
++#endif
+ 
+ 
+ /*----------------------------------------------------------------------
+diff --git a/src/win/dp/launchap.c b/src/win/dp/launchap.c
+index 92200dd..92b86ea 100644
+--- a/src/win/dp/launchap.c
++++ b/src/win/dp/launchap.c
+@@ -28,6 +28,8 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ #ifdef WIN32
+ 
+ #include <stdio.h>
++#include <stdint.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <windows.h>
+ #include "dp.h"
+@@ -52,7 +54,7 @@ static dp_result_t notifystub(HANDLE hprocess)
+ 		DPRINT(("launchap: could not find stub\n"));
+ 		return dp_RES_EMPTY;
+ 	}
+-	sscanf(strhandle, "%x", &hstub);
++	hstub = (HANDLE)(uintptr_t)strtoull(strhandle, NULL, 16);
+ /*	DPRINT(("launchap: Got stub handle %x\n", hstub)); */
+ 	if (!DuplicateHandle(GetCurrentProcess(), hprocess, hstub, &hspawn, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+ 		DPRINT(("launchap: duplicating handle error %x.\n", GetLastError()));
+@@ -63,7 +65,7 @@ static dp_result_t notifystub(HANDLE hprocess)
+ 		DPRINT(("launchap: could not find stub pipe write handle\n"));
+ 		return dp_RES_BUG;
+ 	}
+-	sscanf(strhandle, "%x", &hpipe);
++	hpipe = (HANDLE)(uintptr_t)strtoull(strhandle, NULL, 16);
+ 	if (!WriteFile(hpipe, (char *)&tag, sizeof(tag), &nwrite, NULL) ||
+ 		!WriteFile(hpipe, (char *)&hspawn, sizeof(hspawn), &nwrite, NULL)) {
+ 		DPRINT(("launchap: writing error %x.\n", GetLastError()));
+diff --git a/src/win/winets/adialup.c b/src/win/winets/adialup.c
+index 6d9090b..d9929f4 100644
+--- a/src/win/winets/adialup.c
++++ b/src/win/winets/adialup.c
+@@ -23,6 +23,13 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+  Copyright 1998 Activision.
+  Dan Kegel
+ --------------------------------------------------------------------------*/
++#ifdef ANET_STATIC
++#include "adialup.h"
++int adialup_autodial_enabled(void) { return 0; }
++int adialup_autodial_set(int enable) { (void)enable; return 1; }
++int adialup_is_active(void) { return 1; }
++int adialup_willdial(void) { return 0; }
++#else
+ #include <windows.h>
+ #include <ras.h>
+ 
+@@ -204,3 +211,5 @@ main(int argc, char *argv[])
+ 	printf("adialup_autodial_enabled returns %d\n", adialup_autodial_enabled());
+ }
+ #endif
++
++#endif
+diff --git a/src/win/winets/wstcp.c b/src/win/winets/wstcp.c
+index be4752a..efa3ba6 100644
+--- a/src/win/winets/wstcp.c
++++ b/src/win/winets/wstcp.c
+@@ -53,9 +53,15 @@ MSVC's warning level is set to 4.
+ #include <time.h>
+ #include <windows.h>
+ 
++#include "commapi.h"
+ #include "wstcp.h"
+ #include "dpmem.h"
+ 
++#ifdef ANET_STATIC
++#define DEBUG_MODULE 0
++#include "dp.h"
++#define dp_dprintf_set(fn) ((void)0)
++#else
+ /* fancy dance to allow including dp.h */
+ #define DEBUG_MODULE 0
+ #define dp_dprintf __bogus_dprintf
+@@ -68,6 +74,7 @@ MSVC's warning level is set to 4.
+ #undef DEBUG_MODULE
+ #define DEBUG_MODULE 1		/* Set to 1 to enable debug prints */
+ #include "ddprint.h"
++#endif
+ 
+ 
+ /* Re-enable MSVC warnings (#@$&%#^& MS) */
+@@ -193,13 +200,14 @@ gethostaddr_connect(
+ 		nRet = connect(hSock, (LPSOCKADDR)&stRmtAddr, sizeof(SOCKADDR));
+ 		if(nRet != SOCKET_ERROR) {
+ 			addrlen = sizeof(stLclAddr);
+-			getsockname(hSock, (LPSOCKADDR)&stLclAddr, (int FAR*)&addrlen);
+-			if(INADDR_ANY != stLclAddr.sin_addr.s_addr) {
+-				addr.addr = stRmtAddr.sin_addr.s_addr;
+-				addr.port = stRmtAddr.sin_port;
++			if (!getsockname(hSock, (LPSOCKADDR)&stLclAddr, &addrlen) &&
++			    stLclAddr.sin_addr.s_addr != INADDR_ANY) {
++				const TCPPEER *local = dcstFindValue(pTcp->handles, pTcp->myHandle);
++				addr.addr = stLclAddr.sin_addr.s_addr;
++				addr.port = local->port;
+ 				pTcp->myHandle = dcstReplace(pTcp->handles, pTcp->myHandle, &addr);
+ 				bAddressFound = TRUE;
+-				DPRINT(("gethostaddr_connect: Host Address Retrieved: [%s:%d]\n", (char *) inet_ntoa(stRmtAddr.sin_addr), ntohs(stRmtAddr.sin_port)));
++				DPRINT(("gethostaddr_connect: Host Address Retrieved: [%s:%d]\n", (char *) inet_ntoa(stLclAddr.sin_addr), ntohs(addr.port)));
+ 			}
+ 		}
+ 		closesocket(hSock);
+@@ -491,7 +499,7 @@ TCPWIN_Create(
+ 	int *status)		/* (output) status */
+ {
+ 	TCPINSTANCE* pTcp;
+-	TCPPEER peer;
++	TCPPEER peer = {0};
+ 	SOCKADDR_IN sockAddr;
+ 	u_short truePort;	/* in host format */
+ 	int err;
+@@ -555,6 +563,7 @@ TCPWIN_Create(
+ 	{
+ 		DPRINT(("TCPWIN_Create: Out of memory\n"));
+ 		*status = comm_STATUS_MEMORY;
++		WSACleanup();
+ 		return NULL;
+ 	}
+ 	memset(pTcp, 0, sizeof(TCPINSTANCE));
+@@ -566,6 +575,7 @@ TCPWIN_Create(
+ 		DPRINT(("TCPWIN_Create: Could not create primary handles\n"));
+ 		dp_FREE(pTcp);
+ 		*status = comm_STATUS_MEMORY;
++		WSACleanup();
+ 		return NULL;
+ 	}
+ 
+@@ -574,8 +584,10 @@ TCPWIN_Create(
+ 	if (pTcp->secondary == NULL)
+ 	{
+ 		DPRINT(("TCPWIN_Create: Could not create secondary handles\n"));
++		dcstDestroy(pTcp->handles);
+ 		dp_FREE(pTcp);
+ 		*status = comm_STATUS_MEMORY;
++		WSACleanup();
+ 		return NULL;
+ 	}
+ 	pTcp->myHandle = TCP_HDL_NONE;
+@@ -636,6 +648,7 @@ TCPWIN_Create(
+ 		dcstDestroy(pTcp->handles);
+ 		dcstDestroy(pTcp->secondary);
+ 		dp_FREE(pTcp);
++		WSACleanup();
+ 		*status = comm_STATUS_BAD;
+ 		return NULL;
+ 	}
+@@ -687,10 +700,9 @@ TCPWIN_Create(
+ 	if (SOCKET_ERROR == err) 
+ 	{
+ 		DPRINT(("TCPWIN_Create: Could not bind socket\n"));
+-		dcstDestroy(pTcp->handles);
+-		dp_FREE(pTcp);
+-		*status = comm_STATUS_BAD;
+ 		getsockerror();
++		TCPWIN_Destroy(pTcp);
++		*status = comm_STATUS_BAD;
+ 		return(NULL);
+ 	}
+ 
+@@ -740,10 +752,9 @@ TCPWIN_Create(
+ 	if (!gethostaddr(pTcp)) 
+ 	{
+ 		DPRINT(("TCPWIN_Create: could not get local address\n"));
+-		dcstDestroy(pTcp->handles);
+-		dp_FREE(pTcp);
+-		*status = comm_STATUS_BAD;
+ 		getsockerror();
++		TCPWIN_Destroy(pTcp);
++		*status = comm_STATUS_BAD;
+ 		return(NULL);
+ 	}
+ 
+@@ -763,6 +774,7 @@ TCPWIN_Destroy(
+ 	assert(pTcp != NULL);
+ 	DPRINT(("TCPWIN_Destroy() Called..\n"));
+ 	closesocket(pTcp->socket);
++	dcstDestroy(pTcp->secondary);
+ 	dcstDestroy(pTcp->handles);
+ 	dp_FREE(pTcp);
+ 	WSACleanup(); 
+diff --git a/src/win/winets/wstcp.h b/src/win/winets/wstcp.h
+index bf6c00e..fb8dcd9 100644
+--- a/src/win/winets/wstcp.h
++++ b/src/win/winets/wstcp.h
+@@ -46,11 +46,21 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ #ifndef _WSTCP_H_
+ #define _WSTCP_H_ 1
+ 
++#include <winsock2.h>
+ #include <windows.h> 
+-#include <winsock.h>
++
+ 
+ #include "dictset.h"
+ 
++#ifdef ANET_DRIVER_PREFIX
++#define TCPWIN_Create ANET_DRIVER(TCPWIN_Create)
++#define TCPWIN_Destroy ANET_DRIVER(TCPWIN_Destroy)
++#define TCPWIN_Address2Handle ANET_DRIVER(TCPWIN_Address2Handle)
++#define TCPWIN_Handle2Address ANET_DRIVER(TCPWIN_Handle2Address)
++#define TCPWIN_PutPacket ANET_DRIVER(TCPWIN_PutPacket)
++#define TCPWIN_GetPacket ANET_DRIVER(TCPWIN_GetPacket)
++#endif
++
+ 
+ /**
+ * Constants
+@@ -85,6 +95,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+ 
+ /* Address of a peer (used to specify destination/source info) */
++#pragma pack(push, 1)
+ typedef struct TCPPEER_s {
+ 	u_long addr;	/* in network byte order */
+ 	u_short port;	/* in network byte order */
+@@ -95,6 +106,7 @@ typedef struct TCPEER2_s {
+   u_char status; /* status of the second address */
+   TCPPEER peer;  /* address */
+ } TCPPEER2;
++#pragma pack(pop)
+ 
+ /* Handle for a peer (used to identify a node in the package) */
+ typedef dcst_key_t TCPHANDLE;
+diff --git a/src/win/winets/wstcpdll.c b/src/win/winets/wstcpdll.c
+index 491b8cb..9778e89 100644
+--- a/src/win/winets/wstcpdll.c
++++ b/src/win/winets/wstcpdll.c
+@@ -79,6 +79,11 @@ MSVC's warning level is set to 4.
+ #include "commapi.h"
+ #include "wstcp.h"
+ 
++#ifdef ANET_STATIC
++#define DEBUG_MODULE 0
++#include "dp.h"
++#define dp_dprintf_set(fn) ((void)0)
++#else
+ /* fancy dance to allow including dp.h */
+ #define DEBUG_MODULE 0		
+ #define dp_dprintf __bogus_dprintf
+@@ -91,12 +96,18 @@ MSVC's warning level is set to 4.
+ #undef DEBUG_MODULE
+ #define DEBUG_MODULE 1		/* Set to 1 to enable debug prints */
+ #include "ddprint.h"
++#endif
+ 
+ /* For snoopy logging of packets. */
++#ifndef ANET_STATIC
+ #include "logpkt.h"
++#else
++#define logPkt_close(file) ((void)0)
++#define logPkt(file, data, length, peer, tag) ((void)0)
++#endif
+ 
+ #ifdef LOGPKT_ENABLED
+-FILE *logpkt_fp = NULL;
++static FILE *logpkt_fp;
+ #endif
+ 
+ /* Re-enable MSVC warnings (#@$&%#^& MS) */
+@@ -122,7 +133,11 @@ FILE *logpkt_fp = NULL;
+ * Global Data
+ */
+ 
++#ifdef ANET_STATIC
++#define pTcp (*(TCPINSTANCE **)commPtr)
++#else
+ static TCPINSTANCE *pTcp;
++#endif
+ 
+ 
+ /**
+@@ -188,7 +203,7 @@ commHdl2tcp(
+ DLLEXPORT int cdecl			/* success boolean */
+ commNoOp(
+ 	commNoOpReq_t *req,		/* (input) ignored */
+-	commNoOpResp_t *resp)	/* (output) status */
++	commNoOpResp_t *resp COMM_3RDPARAM)	/* (output) status */
+ {
+ 	DPRINT(("@TCP commNoOp(): "));
+ 
+@@ -207,12 +222,14 @@ commNoOp(
+ DLLEXPORT int cdecl
+ commEnumPorts(
+ 	commEnumPortsReq_t *	req,		/* Request (or NULL) */
+-	commEnumPortsResp_t *	resp)		/* Response (or NULL) */
++	commEnumPortsResp_t *	resp COMM_3RDPARAM)		/* Response (or NULL) */
+ {
+ 	(void) req;
+-	if (resp)
+-		resp->status = comm_STATUS_BUG;
+-	return FALSE;
++	if (resp) {
++		resp->status = comm_STATUS_OK;
++		resp->numports = 0;
++	}
++	return TRUE;
+ }
+ 
+ /*****************************************************************************
+@@ -236,7 +253,7 @@ commEnumPorts(
+ DLLEXPORT int cdecl			/* success boolean */
+ commInit(
+ 	commInitReq_t *req,		/* (modified) type of connection */
+-	commInitResp_t *resp)	/* (output) status */
++	commInitResp_t *resp COMM_3RDPARAM)	/* (output) status */
+ {
+ 	int status;
+ 	u_short port;
+@@ -255,14 +272,14 @@ commInit(
+ 	}
+ 
+ #ifdef TCP_LAN
+-	port = TCP_SOCKET_DEFAULT;
++	port = req ? (u_short)req->portnum : TCP_SOCKET_DEFAULT;
+ #else
+ 	if ((NULL == req) || (0L == req->portnum)) {
+ 		/*
+ 		 * If the flags indicate that we are auto-opening connections
+ 		 * then we should use the default port
+ 		 */
+-		if (req->flags & comm_INIT_FLAGS_CONN_ADDR)
++		if (req && (req->flags & comm_INIT_FLAGS_CONN_ADDR))
+ 		{
+ 			port = TCP_SOCKET_DEFAULT;
+ 		}
+@@ -298,7 +315,7 @@ commInit(
+ 		resp->status = TCP_RES_NETWORK;
+ 		return FALSE;
+ 	}
+-	req->portnum = port;
++	if (req) req->portnum = port;
+ 
+ 	/* Successful */
+ 	resp->status = comm_STATUS_OK;
+@@ -318,7 +335,7 @@ commInit(
+ DLLEXPORT int cdecl			/* success boolean (always TRUE) */
+ commTerm(
+ 	commTermReq_t *req,		/* (input) ignored */
+-	commTermResp_t *resp)	/* (output) status */
++	commTermResp_t *resp COMM_3RDPARAM)	/* (output) status */
+ {
+ 	DPRINT(("@TCP commTerm(): "));
+ 
+@@ -329,6 +346,7 @@ commTerm(
+ 
+ 	/* Tear down the TCP instance */
+ 	TCPWIN_Destroy(pTcp);
++	pTcp = NULL;
+ 
+ 	/* Set the status and leave */
+ 	if(NULL != resp)
+@@ -358,7 +376,7 @@ commTerm(
+ DLLEXPORT int cdecl				/* success boolean */
+ commDriverInfo(
+ 	commDriverInfoReq_t *req,	/* (input) ignored */
+-	commDriverInfoResp_t *resp)	/* (output) driver info */
++	commDriverInfoResp_t *resp COMM_3RDPARAM)	/* (output) driver info */
+ {
+ 	/* Driver info */
+ 	/* const */ static comm_driverInfo_t commDriverInfo = {
+@@ -429,7 +447,7 @@ commDriverInfo(
+ DLLEXPORT int cdecl					/* success boolean */
+ commPlayerInfo(
+ 	commPlayerInfoReq_t *req,		/* (input) player to get info about */
+-	commPlayerInfoResp_t *resp)		/* (output) info about player */
++	commPlayerInfoResp_t *resp COMM_3RDPARAM)		/* (output) info about player */
+ {
+ 	int err;
+ 	static TCPPEER addrBuf;
+@@ -486,7 +504,7 @@ commPlayerInfo(
+ DLLEXPORT int cdecl				/* Transmit queue full boolean */
+ commTxFull(
+ 	commTxFullReq_t * req,		/* (input) ignored */
+-	commTxFullResp_t * resp)	/* (output) status */
++	commTxFullResp_t * resp COMM_3RDPARAM)	/* (output) status */
+ {
+ 	commTxFullResp_t respDummy;
+ 
+@@ -520,7 +538,7 @@ commTxFull(
+ DLLEXPORT int cdecl				/* success boolean */
+ commTxPkt(
+ 	commTxPktReq_t * req,		/* input: destination, packet */
+-	commTxPktResp_t * resp)		/* output: status */
++	commTxPktResp_t * resp COMM_3RDPARAM)		/* output: status */
+ {
+ 	commTxPktResp_t respDummy;
+ 	TCPHANDLE h;
+@@ -568,7 +586,7 @@ commTxPkt(
+ DLLEXPORT int cdecl 
+ commPeekPkt(
+ 	commPeekPktReq_t *req,
+-	commPeekPktResp_t *resp)
++	commPeekPktResp_t *resp COMM_3RDPARAM)
+ {
+ 	commPeekPktReq_t  reqDummy;
+ 	commPeekPktResp_t respDummy;
+@@ -602,7 +620,7 @@ commPeekPkt(
+ DLLEXPORT int cdecl			/* success boolean */
+ commRxPkt(
+ 	commRxPktReq_t *req,	/* Non-NULL; input bufsize/output buffer */
+-	commRxPktResp_t *resp)	/* output (discarded if NULL) */
++	commRxPktResp_t *resp COMM_3RDPARAM)	/* output (discarded if NULL) */
+ {
+ 	commRxPktResp_t respDummy;
+ 	int err;
+@@ -627,8 +645,11 @@ commRxPkt(
+ 	}
+ 
+ 	/* Retrieve packet */
+-	resp->length = req->size;
+-	err = TCPWIN_GetPacket(pTcp, req->buffer, (ULONG *) &resp->length, &hTcp, &addr);
++	{
++		ULONG length = (ULONG)req->size;
++		err = TCPWIN_GetPacket(pTcp, req->buffer, &length, &hTcp, &addr);
++		resp->length = length;
++	}
+ 	if(TCP_RES_OK != err) {
+ 		resp->status = err;
+ 		return FALSE;
+@@ -680,7 +701,7 @@ commRxPkt(
+ DLLEXPORT int cdecl				/* success boolean */
+ commScanAddr(
+ 	commScanAddrReq_t *req,		/* (modified) string, buffer size/address */
+-	commScanAddrResp_t *resp)	/* (output) address size, status */
++	commScanAddrResp_t *resp COMM_3RDPARAM)	/* (output) address size, status */
+ {
+ 	commScanAddrResp_t respDummy;
+ 	u_long adr;
+@@ -706,6 +727,10 @@ commScanAddr(
+ 	}
+ 	resp->status = TCP_RES_OK;
+ 
++	if (strlen(req->printable) >= sizeof(hostname)) {
++		resp->status = TCP_RES_BAD;
++		return FALSE;
++	}
+ 	strcpy(hostname, req->printable);
+ 	/* Strip port from req's string */
+ 	for(pc = hostname; *pc != '\0'; pc++) {
+@@ -757,7 +782,7 @@ commScanAddr(
+ DLLEXPORT int cdecl				/* success boolean */
+ commPrintAddr(
+ 	commPrintAddrReq_t *req,	/* (modified) Address to format, buffer */
+-	commPrintAddrResp_t *resp)	/* (output) status */
++	commPrintAddrResp_t *resp COMM_3RDPARAM)	/* (output) status */
+ {
+ 	commPrintAddrResp_t respDummy;
+ 	char * strAddr;
+@@ -815,7 +840,7 @@ commPrintAddr(
+ DLLEXPORT int cdecl 
+ commGroupAlloc(
+ 	commGroupAllocReq_t *req,
+-	commGroupAllocResp_t *resp)
++	commGroupAllocResp_t *resp COMM_3RDPARAM)
+ {
+ 	commGroupAllocResp_t respDummy;
+ 
+@@ -840,7 +865,7 @@ commGroupAlloc(
+ DLLEXPORT int cdecl 
+ commGroupFree(
+ 	commGroupFreeReq_t *req,
+-	commGroupFreeResp_t *resp)
++	commGroupFreeResp_t *resp COMM_3RDPARAM)
+ {
+ 	commGroupFreeResp_t respDummy;
+ 
+@@ -865,7 +890,7 @@ commGroupFree(
+ DLLEXPORT int cdecl 
+ commGroupAdd(
+ 	commGroupAddReq_t *req,
+-	commGroupAddResp_t *resp)
++	commGroupAddResp_t *resp COMM_3RDPARAM)
+ {
+ 	commGroupAddResp_t  respDummy;
+ 
+@@ -887,7 +912,7 @@ commGroupAdd(
+ DLLEXPORT int cdecl				/* success boolean */
+ commSetParam(
+ 	commSetParamReq_t *req,		/* */
+-	commSetParamResp_t *resp)	/* */
++	commSetParamResp_t *resp COMM_3RDPARAM)	/* */
+ {
+ 	commSetParamReq_t   reqDummy;
+ 	commSetParamResp_t  respDummy;
+@@ -920,7 +945,7 @@ commSetParam(
+ DLLEXPORT int cdecl			/* success boolean */
+ commSayHi(
+ 	commSayHiReq_t *req,	/* (input) address */
+-	commSayHiResp_t *resp)	/* (output) player handle, status */
++	commSayHiResp_t *resp COMM_3RDPARAM)	/* (output) player handle, status */
+ {
+ 	commSayHiResp_t respDummy;
+ 	TCPHANDLE hTcp;
+@@ -948,7 +973,28 @@ commSayHi(
+ 	}
+ 
+ 	/* Copy req's player handle into resp */
++#ifdef ANET_STATIC
++	/* A loopback destination is also reachable through our advertised
++	 * interface. Use that address in the SYN destination so the peer's
++	 * normal destination validation agrees with its own address. */
++	{
++		const TCPPEER *local = dcstFindValue(pTcp->handles, pTcp->myHandle);
++		TCPPEER primary = *(const TCPPEER *)req->address;
++		TCPPEER secondary;
++		TCPPEER *alternate = NULL;
++		if (local && (ntohl(primary.addr) >> 24) == 127)
++			primary.addr = local->addr;
++		if (req->address2) {
++			secondary = *(const TCPPEER *)req->address2;
++			if (local && (ntohl(secondary.addr) >> 24) == 127)
++				secondary.addr = local->addr;
++			alternate = &secondary;
++		}
++		hTcp = TCPWIN_Address2Handle(pTcp, &primary, alternate, TRUE, req->flags & comm_SAYHI_2NDLIVE);
++	}
++#else
+ 	hTcp = TCPWIN_Address2Handle(pTcp, req->address, req->address2, TRUE, req->flags & comm_SAYHI_2NDLIVE);
++#endif
+ 	resp->player = tcp2commHdl(pTcp, hTcp);
+ 	if (hTcp == TCP_HDL_NONE) 
+ 	{
+@@ -972,7 +1018,7 @@ commSayHi(
+ DLLEXPORT int cdecl				/* success boolean */
+ commSayBye(
+ 	commSayByeReq_t *req,		/* (input) address */
+-	commSayByeResp_t *resp)		/* (output) status */
++	commSayByeResp_t *resp COMM_3RDPARAM)		/* (output) status */
+ {
+ 	commSayByeResp_t respDummy;
+ 	TCPHANDLE h;
+@@ -1004,7 +1050,7 @@ commSayBye(
+ }
+ 
+ 
+-#if defined(_WINDOWS)
++#if defined(_WINDOWS) && !defined(ANET_STATIC)
+ /*****************************************************************************
+   Windows-only DLL entry point.
+ *****************************************************************************/
