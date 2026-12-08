@@ -1,0 +1,213 @@
+#!/bin/bash
+# First-run setup on the handheld, run by the launcher through PortMaster's patcher (made with
+# `pmu port new`, apk route): installs the game's own Android build from the player's copy in
+# ports/<port>/gamedata/. Nothing is converted and nothing is downloaded:
+#   1. the build: its APK (and the .obb files that come with it), split APKs, or the .xapk / .apks /
+#      .aab (or a .zip of them) put there; `pmu apk`
+#      checks it (Unity version, graphics APIs, IL2CPP metadata, OBBs) and lays it out for
+#      ua_host64 with the build's arm64-v8a player; with player.il2cpp (PLAYER_IL2CPP=1), a Mono
+#      build (armeabi-v7a only): its code compiled with Unity's IL2CPP here on the handheld for Unity's arm64 IL2CPP player (`pm apk --il2cpp --on-device`: Unity's IL2CPP
+#      and player by range reads, compilers from Debian and .NET from Microsoft, pinned by checksum;
+#      one to a few hours, Wi-Fi; an interrupted build continues)
+#   2. installing: lib/ (that player's libraries), the APK and the OBBs under the names the player
+#      looks for, android_package.json
+# Settings: setup/setup.env (from port.toml). An interrupted setup (battery, power button)
+# continues on the next launch. Log: ports/<port>/patchlog.txt.
+# PortMaster's patcher protocol: a line "PATCH_FAIL_MSG:<text>" says why the setup failed.
+# Paths relative to the port folder (GAMEDIR=.): on some kernels (Knulli on Allwinner A133P) a freed page
+# that starts with an absolute path on the card (pipes leave them) can deadlock its FUSE driver. The script
+# runs on by its relative name (bash starts its error messages with it), under its own process name
+G0=${GAMEDIR:?}; cd "$G0" || { echo "PATCH_FAIL_MSG:Cannot open ports/${G0##*/}."; exit 1; }
+case $G0 in /*) case $0 in "$G0"/*) exec "$BASH" "./${0#"$G0"/}" "$@";; esac;; esac
+{ printf %s "${0##*/}" > /proc/$$/comm; } 2>/dev/null; GAMEDIR=.
+S="$GAMEDIR/setup"; GD="$GAMEDIR/gamedata"; W="$GD/.setup"
+. "$S/setup.env"
+
+exec > >(tee -a "$GAMEDIR/patchlog.txt") 2>&1
+# muOS: the setup is not idle time. With nobody at the pad muOS dims and drops to its idle CPU governor after
+# idle_display (powersave, 288 MHz: a 26-minute setup took 92). Its own per-app inhibit, the one its video
+# player and RetroArch launcher use, keeps that off while /run/muos/idle_game_inhibit names a live process;
+# muOS's settings and clocks are not touched. A file naming a dead process (a setup that was killed) is
+# taken over; another app's live one is left alone. Systems without /run/muos are not affected.
+if [ -d /run/muos ] && [ -w /run/muos ]; then
+  _inh=$(cat /run/muos/idle_game_inhibit 2>/dev/null)
+  if [ -z "$_inh" ] || ! kill -0 "$_inh" 2>/dev/null; then
+    echo $$ > /run/muos/idle_game_inhibit && echo "muOS: idle inhibited for the setup"
+    trap '[ "$(cat /run/muos/idle_game_inhibit 2>/dev/null)" = "$$" ] && rm -f /run/muos/idle_game_inhibit' EXIT
+  fi
+fi
+echo "=== $(date) $PORT_TITLE setup ==="
+fail() { echo "PATCH_FAIL_MSG:$1"; echo "Setup failed: $1"; echo "Patching process failed!"; exit 1; }
+step() { echo; echo "== $(date +%H:%M:%S) $*"; }
+hook() {                                # the port's own step at a fixed point (setup/hooks/<name>)
+  [ -f "$S/hooks/$1" ] || return 0
+  step "$PORT_TITLE: $1"
+  . "$S/hooks/$1" || fail "The port's $1 step failed (see patchlog.txt)."
+}
+lower() { echo "$1" | tr 'A-Z' 'a-z'; }
+free_mb() { df -Pm "$GD" | awk 'NR==2{print $4}'; }
+room() { local f; f=$(free_mb); case "$f" in ""|*[!0-9]*) return 0;; esac; [ "$f" -gt "$1" ]; }   # room <MB>: that much free (or unknown)
+# a full card (or one pulled out) must stop the setup: a progress file that was not written would
+# let the next launch take a half-done step for a finished one
+nowrite() { fail "Could not write $1 to the card: is the card full? Free some space on it, then launch again."; }
+mark() { sync; touch "$W/.step_$1" || nowrite "the setup's progress"; }   # mark <step>: what it wrote is on the card, then its marker
+[ "$DEVICE_ARCH" = aarch64 ] || fail "The setup needs a 64-bit (aarch64) system for its tools (this one: $DEVICE_ARCH)."
+mkdir -p "$W" || fail "Cannot write to ports/$PORT_NAME/gamedata."
+echo "RAM $(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo 2>/dev/null) MB, swap $(awk '/SwapTotal/{print int($2/1024)}' /proc/meminfo 2>/dev/null) MB, free on the card $(free_mb) MB"
+
+# ---- the build's player this system runs: the 64-bit one, with ua_host64 (32-bit armhf was removed)
+TARGETS=; [ -f "$GAMEDIR/ua_host64" ] && TARGETS=arm64
+[ -n "$TARGETS" ] || fail "This copy of the port has no ua_host64: install it again."
+echo "the player this system runs: $TARGETS"
+
+IL2CPP_ARGS=(); need_il2cpp=0
+if [ "${PLAYER_IL2CPP:-0}" = 1 ]; then
+  IL2CPP_ARGS=(--il2cpp --on-device --home "$W/il2cpp-home")
+  case "$TARGETS" in arm64*) need_il2cpp=1;; esac      # (the 64-bit player first: the build is compiled)
+  # the setup's tools need the system's CA certificates (Unity's servers, HTTPS); .NET without ICU
+  if [ -z "$SSL_CERT_FILE" ]; then
+    for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem /etc/ssl/ca-bundle.pem; do
+      [ -f "$f" ] && { export SSL_CERT_FILE="$f"; break; }
+    done
+  fi
+  export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+fi
+
+# ---- the setup's tools: setup/pmu, one static aarch64 program (portmaster-unity's setup-rs, with
+# player.il2cpp's compile on the handheld built in)
+export TMPDIR="$W/tmp"
+mkdir -p "$TMPDIR"
+[ -f "$S/pmu" ] || fail "The setup's tools (setup/pmu) are missing: unzip the port's release again."
+chmod +x "$S/pmu" 2>/dev/null
+"$S/pmu" >/dev/null 2>&1; [ $? = 2 ] || fail "The setup's tools (setup/pmu) do not run on this system (see patchlog.txt)."
+pm() { "$S/pmu" "$@"; }
+# a top-level string of apk.json (json.dumps(indent=1): one key a line, one space in), its \" and
+# \\ unescaped (ensure_ascii's \uXXXX stay as they are: only the log line shows a version name)
+apk_field() { sed -n "s/^ \"$1\": \"\(.*\)\",\{0,1\}\$/\1/p" "$W/apk.json" | head -1 | sed 's/\\\([\\"\/]\)/\1/g'; }
+
+# ---- answers to the port's questions: kept from the first run, else PortMaster's patcher (<ID> in
+# the environment), else setup.txt (<id>=<value>, older PortMaster), else the default
+: > "$W/answers.env.new" || nowrite "the setup's answers"
+for id in $QUESTIONS; do
+  # (the question's lines of setup.env, Q_<ID>_OPTIONS and so on, read by name)
+  q="Q_${id}_OPTIONS"; opts=${!q}; q="Q_${id}_DEFAULT"; def=${!q}; q="Q_${id}_ENV"; qenv=${!q}
+  v=$(cat "$W/answers/$id" 2>/dev/null)
+  [ -n "$v" ] || v=${!id}
+  [ -n "$v" ] || v=$(sed -n "s/^[[:space:]]*$(lower "$id")[[:space:]]*=[[:space:]]*\([A-Za-z0-9._:+-]*\).*/\1/p" "$GAMEDIR/setup.txt" 2>/dev/null | tail -1)
+  case " $opts " in *" $v "*) ;; *) v=$def;; esac
+  { mkdir -p "$W/answers" && echo "$v" > "$W/answers/$id"; } || nowrite "the setup's answers"
+  echo "$id: $v"
+  if [ -n "$qenv" ]; then echo "export $qenv='$v'" >> "$W/answers.env.new" || nowrite "the setup's answers"; fi
+done
+mv -f "$W/answers.env.new" "$W/answers.env" || nowrite "the setup's answers"
+
+# ---- 1. the build: the packages in gamedata/ (game.data's globs, any depth) with the .obb files
+# there; without a package there, the one installed before (the setup again, e.g. for another
+# system); a port's game hook may set INPUTS itself
+A="$W/apk"
+if [ ! -f "$W/.step_import" ]; then
+  INPUTS=(); pkgs=0
+  set -f                                # (GAME_DATA's globs are patterns for the names below)
+  while IFS= read -r f; do
+    n=$(lower "$(basename "$f")")
+    case "$n" in ._*) continue;; esac   # (macOS's AppleDouble files on exFAT/FAT cards)
+    for g in $GAME_DATA "*.obb"; do
+      case "$n" in $g) INPUTS+=("$f"); case "$n" in *.obb) ;; *) pkgs=$((pkgs + 1));; esac; break;; esac
+    done
+  done < <(find "$GD" -maxdepth 6 \( -name .setup -o -name __MACOSX \) -prune -o -type f -print 2>/dev/null | sort)
+  set +f
+  if [ "$pkgs" = 0 ]; then
+    INPUTS=()
+    if [ -f "$GAMEDIR/base.apk" ]; then
+      INPUTS=("$GAMEDIR/base.apk")
+      for f in "$GAMEDIR"/main.*.obb "$GAMEDIR"/patch.*.obb; do [ -f "$f" ] && INPUTS+=("$f"); done
+      echo "no package in gamedata/: the installed one again"
+    fi
+  fi
+  hook game                             # (a port's own way to find or unpack the build: sets INPUTS)
+  [ ${#INPUTS[@]} -gt 0 ] || fail "Put $GAME_WHAT in ports/$PORT_NAME/gamedata, then launch again."
+  printf '  %s\n' "${INPUTS[@]#$GAMEDIR/}"
+  in_mb=$(du -cm "${INPUTS[@]}" 2>/dev/null | tail -1 | cut -f1)
+  need=$((${in_mb:-0} + 200 + need_il2cpp * 1600)); [ "$SETUP_SPACE_MB" -gt 0 ] && need=$((SETUP_SPACE_MB + need_il2cpp * 1600))
+  room "$need" || fail "Installing the game needs about $need MB free on the card ($(free_mb) MB free)."
+  if [ "$need_il2cpp" = 1 ]; then
+    step "checking the game and laying it out for the player; a Mono build's code is compiled with Unity's IL2CPP for the 64-bit player (downloads about 160 MB, needs Wi-Fi; one to a few hours; an interrupted build continues)"
+  else
+    step "checking the game and laying it out for the player (${in_mb:-?} MB; files are linked or copied)"
+  fi
+  # (an earlier layout goes; an interrupted IL2CPP build in $A/.il2cpp continues)
+  [ -d "$A" ] && find "$A" -mindepth 1 -maxdepth 1 ! -name .il2cpp -exec rm -rf {} +
+  pm apk "${INPUTS[@]}" "$A" --target "$TARGETS" "${IL2CPP_ARGS[@]}" --json 2>&1 > "$W/apk.json" | tee "$W/apk.err"
+  st=${PIPESTATUS[0]}
+  if [ "$st" != 0 ]; then
+    why=$(sed -n 's/^pmu apk: refused: //p' "$W/apk.err" | tail -1)
+    [ -n "$why" ] && { rm -rf "$A"; fail "The game's files cannot run here: $why"; }
+    [ "$st" = 2 ] && { rm -rf "$A"; fail "The setup's tools cannot install this game (see patchlog.txt)."; }
+    [ "$need_il2cpp" = 1 ] && fail "Compiling the game's code failed (see patchlog.txt). Launch again to continue."
+    rm -rf "$A"
+    fail "Reading the game's files failed (see patchlog.txt)."
+  fi
+  APK_PACKAGE=$(apk_field package); APK_UNITY_VERSION=$(apk_field unity_version); APK_ABI=$(apk_field abi)
+  APK_BACKEND=$(apk_field backend); APK_VERSION_NAME=$(apk_field version_name)
+  [ -n "$APK_PACKAGE" ] && [ -n "$APK_ABI" ] || fail "Reading the game's files failed (see patchlog.txt)."
+  echo "the game: $APK_PACKAGE $APK_VERSION_NAME, Unity $APK_UNITY_VERSION, $APK_BACKEND; its $APK_ABI player"
+  if [ -n "$GAME_PACKAGE" ] && [ "$GAME_PACKAGE" != "$APK_PACKAGE" ]; then
+    rm -rf "$A"
+    fail "This port is made for $PORT_TITLE ($GAME_PACKAGE); your files are $APK_PACKAGE (another game?)."
+  fi
+  if [ -n "$UNITY_VERSIONS" ]; then
+    case " $UNITY_VERSIONS " in *" $APK_UNITY_VERSION "*) ;; *)
+      rm -rf "$A"
+      fail "This port is made for $PORT_TITLE built with Unity $UNITY_VERSIONS; your copy was built with Unity $APK_UNITY_VERSION (another version of the game?).";;
+    esac
+  fi
+  printf '%s\n' "${INPUTS[@]}" > "$W/.inputs" || nowrite "the setup's progress"
+  mark import
+fi
+
+# ---- 2. into place: the player's libraries, the APK and its OBBs, android_package.json (renames:
+# the layout is on the same card)
+step "installing"
+[ -d "$A" ] || fail "The setup's work folder is incomplete: delete ports/$PORT_NAME/gamedata/.setup and launch again."
+if [ ! -f "$W/.step_cleared" ]; then        # (an earlier install's files: the new ones are in $A)
+  rm -rf "$GAMEDIR/lib" "$GAMEDIR/assets" "$GAMEDIR/android_package.json"
+  rm -f "$GAMEDIR"/main.*.obb "$GAMEDIR"/patch.*.obb
+  mark cleared
+fi
+for d in lib assets; do
+  [ -d "$A/$d" ] || continue
+  rm -rf "${GAMEDIR:?}/$d"
+  mv "$A/$d" "$GAMEDIR/" || fail "Could not install $d/."
+done
+for f in "$A"/*.apk "$A"/*.obb "$A"/android_package.json; do
+  [ -f "$f" ] || continue
+  # (the installed package set up again, on a card with links: the layout's file is the installed
+  # one, and GNU mv refuses to move a file onto itself)
+  if [ "$f" -ef "$GAMEDIR/${f##*/}" ]; then rm -f "$f"; continue; fi
+  mv -f "$f" "$GAMEDIR/" || fail "Could not install $(basename "$f")."
+done
+[ -f "$GAMEDIR/lib/libunity.so" ] && [ -f "$GAMEDIR/base.apk" ] && [ -f "$GAMEDIR/android_package.json" ] \
+  || fail "The installed game is incomplete (see patchlog.txt): delete ports/$PORT_NAME/gamedata/.setup and launch again."
+cp "$W/answers.env" "$GAMEDIR/answers.env" || nowrite "the game's settings"
+hook post_install
+# the player's copy in gamedata/ (installed: linked or copied) is not needed to play: removed, as
+# PortMaster ports' setups do with installers, unless setup.txt says keep_installers=1
+keep=$(sed -n 's/^[[:space:]]*keep_installers[[:space:]]*=[[:space:]]*\([01]\).*/\1/p' "$GAMEDIR/setup.txt" 2>/dev/null | tail -1)
+while IFS= read -r f; do
+  f=${f/#"$G0"\//./}                     # (a setup begun by an older release kept the absolute path)
+  case "$f" in "$GD"/*) ;; *) continue;; esac       # (not the installed files of a setup again)
+  [ -f "$f" ] || continue
+  if [ "$keep" = 1 ]; then echo "kept ${f#$GD/} (keep_installers=1)"; continue; fi
+  echo "removing ${f#$GD/}: installed, not needed to play (keep_installers=1 in setup.txt keeps it)"
+  rm -f "$f"
+done < "$W/.inputs"
+# the game is marked set up, on the card, before the tools, the work folder and the donors go: a
+# power cut in between leaves a game that starts (the launcher removes what is left), never one
+# without the tools to finish it
+sync
+touch "$GAMEDIR/$READY" || nowrite "the setup's last mark"
+sync
+rm -rf "$W" "$S" "$GAMEDIR/donor"         # (donor/: donors a port names for its own setup steps)
+find "$GD" -mindepth 1 -depth -type d 2>/dev/null | while IFS= read -r d; do rmdir "$d" 2>/dev/null; done
+sync
+step "setup finished: the game's $(sed -n 's/^ *"abi": *"\([^"]*\)".*/\1/p' "$GAMEDIR/android_package.json" | head -1) player, $(du -sm "$GAMEDIR" | cut -f1) MB."
