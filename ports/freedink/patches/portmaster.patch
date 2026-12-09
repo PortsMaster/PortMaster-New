@@ -1,0 +1,207 @@
+--- a/src/IOGfxDisplay.cpp
++++ b/src/IOGfxDisplay.cpp
+@@ -45,6 +45,14 @@
+ }
+ 
+ bool IOGfxDisplay::createWindow() {
++#ifdef FREEDINK_GLES
++	// PortMaster, 2026-10-22: select GLES after video init and before window creation.
++	if (flags & SDL_WINDOW_OPENGL) {
++		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
++		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
++		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
++	}
++#endif
+ 	window = SDL_CreateWindow(PACKAGE_STRING,
+ 		SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+ 		w, h, flags);
+--- a/src/IOGfxDisplayGL2.cpp
++++ b/src/IOGfxDisplayGL2.cpp
+@@ -328,12 +328,14 @@
+ 		"}                                \n";
+ 	flippal->fshader =
+ 		"varying vec2 f_texcoord;                                   \n"
+-		"uniform sampler2D texture;                                 \n"
+-		"uniform sampler2D palette;                                 \n"
++		"uniform mediump sampler2D texture;                         \n"
++		"uniform mediump sampler2D palette;                         \n"
+ 		"                                                           \n"
+ 		"void main(void) {                                          \n"
+ 		"  vec4 index = texture2D(texture, f_texcoord);             \n"
+-		"  gl_FragColor = texture2D(palette, vec2(index.r, 0.5));   \n"
++		// PortMaster, 2026-10-22: index values must sample palette texel centers.
++		"  float x = (index.r * 255.0 + 0.5) / 256.0;               \n"
++		"  gl_FragColor = texture2D(palette, vec2(x, 0.5));         \n"
+ 		"}                                                          \n";
+ 	flippal->program = createProgram("i2rgb", flippal->vshader, flippal->fshader);
+ 	if ((flippal->attributes["v_coord"]    = getAttribLocation(flippal->program, "v_coord"))    == -1) return false;
+--- a/src/paths.cpp
++++ b/src/paths.cpp
+@@ -187,7 +187,11 @@
+     pkgdatadir = strdup("./" PACKAGE);
+ #else
+     /* (e.g. "/usr/share/freedink") */
+-    pkgdatadir = br_build_path(BUILD_DATA_DIR, PACKAGE);
++    // PortMaster, 2026-10-22: prefer the relocatable installed resource tree.
++    if (is_directory("share/freedink"))
++      pkgdatadir = strdup("share/freedink");
++    else
++      pkgdatadir = br_build_path(BUILD_DATA_DIR, PACKAGE);
+ #endif
+   }
+ 
+--- a/src/input.cpp
++++ b/src/input.cpp
+@@ -91,7 +91,9 @@
+ 
+   // TODO: don't attempt to simulate mouse events from touch events -
+   // fake mouse events often are de-centered
++#ifdef SDL_HINT_ANDROID_SEPARATE_MOUSE_AND_TOUCH
+   SDL_SetHint(SDL_HINT_ANDROID_SEPARATE_MOUSE_AND_TOUCH, "0");
++#endif
+ 
+   /* Touch devices */
+   {
+--- a/src/sfx.cpp
++++ b/src/sfx.cpp
+@@ -75,7 +75,7 @@
+ 
+ /* Fake buffer */
+ static Uint8* fake_buf = NULL;
+-static Uint32 fake_buf_len = 0;
++static Mix_Chunk* fake_chunk = NULL;
+ 
+ static int SetVolume(int channel, int dx_volume);
+ static int SetPan(int channel, int dx_panning);
+@@ -658,9 +658,7 @@
+        be generated in callback_samplerate(). That function will also
+        take care of updating the channelinfo when it's finished (and
+        should be cleaned from a non-callback function). */
+-    Mix_Chunk *chunk = Mix_QuickLoad_RAW(fake_buf, fake_buf_len);
+-    
+-    channel = Mix_PlayChannel(explicit_channel, chunk, -1);
++    channel = Mix_PlayChannel(explicit_channel, fake_chunk, -1);
+     if (channel < 0)
+       {
+ 	log_error("Mix_PlayChannel: Error playing sound %d - %s",
+@@ -678,7 +676,7 @@
+     data->channel = channel;
+ 
+     Mix_RegisterEffect(channel, callback_samplerate, callback_samplerate_cleanup, data);
+-    Mix_ChannelFinished(CleanupChannel);
++    Mix_Volume(channel, MIX_MAX_VOLUME);
+     Mix_Resume(channel);
+   }
+ 
+@@ -791,6 +789,8 @@
+ 
+   /* Test SDL_mixer capabilities */
+   {
++    // PortMaster, 2026-10-22: load dynamic codecs before enumerating decoders.
++    int available = Mix_Init(MIX_INIT_OGG);
+     int i, total;
+     total = Mix_GetNumChunkDecoders();
+     for (i = 0; i < total; i++)
+@@ -809,7 +809,6 @@
+     if (!ogg_available)
+       log_error("Audio music decoder: no Ogg support");
+ 
+-    int available;
+     /* Don't mess with loading/unloading too much */
+     /*
+     available = Mix_Init(MIX_INIT_MOD);     // libmikmod
+@@ -824,21 +823,32 @@
+     log_info("Audio dynload: MP3        %s", available ? "ok" : Mix_GetError());
+     Mix_Quit();
+     */
+-    available = Mix_Init(MIX_INIT_OGG);
+-    log_info("Audio dynload: OGG: %s", available ? "ok" : Mix_GetError());
+-    if (!available)
++    log_info("Audio dynload: OGG: %s", (available & MIX_INIT_OGG) ? "ok" : Mix_GetError());
++    if (!(available & MIX_INIT_OGG))
+       log_error("Audio dynload: no Ogg support");
+ 
+     // TODO: test MOD support (btw does mikmod and modplug conflict?)
+   }
+ 
+   /* Allocate fake buffer - use the same size as the audio buffer */
+-  fake_buf_len = buf_samples;
++  Uint32 fake_buf_len = buf_samples;
+   fake_buf_len *= hw_channels;
+   if (hw_format != AUDIO_U8 && hw_format != AUDIO_S8)
+     /*  2 bytes per frame */
+     fake_buf_len *= 2;
+   fake_buf = (Uint8*)calloc(1, fake_buf_len);
++  if (fake_buf != NULL)
++    fake_chunk = Mix_QuickLoad_RAW(fake_buf, fake_buf_len);
++  if (fake_chunk == NULL)
++    {
++      log_error("Could not allocate the sound-effect mixer buffer.");
++      free(fake_buf);
++      fake_buf = NULL;
++      Mix_CloseAudio();
++      Mix_Quit();
++      SDL_QuitSubSystem(SDL_INIT_AUDIO);
++      return;
++    }
+ 
+   /* No sound playing yet - initialize the lookup table: */
+   memset(channelinfo, 0, sizeof(channelinfo));
+@@ -856,6 +866,7 @@
+   for (i = 0; i < MAX_SOUNDS; i++)
+     registered_sounds[i].cvt.buf = NULL;
+ 
++  Mix_ChannelFinished(CleanupChannel);
+   sound_on = 1;
+ }
+ 
+@@ -872,6 +883,9 @@
+ 
+   /* Stops all SFX channels */
+   Mix_HaltChannel(-1);
++  Mix_ChannelFinished(NULL);
++  Mix_FreeChunk(fake_chunk);
++  fake_chunk = NULL;
+   
+   /**
+    * Frees up resources associated with a sound effect
+@@ -881,6 +895,7 @@
+     FreeRegisteredSound(idxKill);
+ 
+   free(fake_buf);
++  fake_buf = NULL;
+ 
+   Mix_Quit();
+   Mix_CloseAudio();
+@@ -922,29 +937,15 @@
+ }
+ 
+ /**
+- * Free chunk once it's played (through Mix_ChannelFinished()
+- * callback)
++ * Clear metadata when a channel finishes; the mixer removes its effects.
+  */
+ static void CleanupChannel(int channel)
+ {
+-  /* SDL_mixer won't try to free the actual audio buffer (fake_buf) if
+-     the Chunk was loaded via Mix_QuickLoad_RAW() - which is a good
+-     thing since fake_buf is shared by all Chunks. We still need to
+-     free the Chunk when it's done playing. */
+-  Mix_Chunk *chunk = Mix_GetChunk(channel);
+-  if (chunk == NULL)
+-    {
+-      log_fatal("Internal error: cannot free channel %d's chunk (where did it disappear?)", channel);
+-      exit(1);
+-    }
+-  Mix_FreeChunk(chunk);
++  /* PortMaster 2026-12-09: freeing a chunk here re-enters this callback in SDL_mixer 2.6. */
+   channelinfo[channel].finished = 0;
+   channelinfo[channel].looping = 0;
+   channelinfo[channel].cur_sound = -1;
+ 
+-  /* Revert SetVolume and SetPan effects */
+-  Mix_UnregisterAllEffects(channel);
+-  Mix_Volume(channel, MIX_MAX_VOLUME);
+ }
+ 
+ 
