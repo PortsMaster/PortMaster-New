@@ -1,12 +1,25 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
 # Bridge the existing setup process to PortMaster's standard patch screen.
-gamedir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
-export gamedir
-cd "$gamedir/gamedata" || exit 1
+GAMEDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
+export GAMEDIR
+cd "$GAMEDIR/gamedata" || exit 1
 rm -f .setup_screen_done
+case "${SCOTT_SETUP_DISPLAY:-}" in
+    letterbox|fullscreen)
+        mkdir -p "$GAMEDIR/savedata" || exit 1
+        preference="$GAMEDIR/savedata/display-mode.txt"
+        temp_preference="$(mktemp "$preference.XXXXXX")" || exit 1
+        if ! printf '%s\n' "$SCOTT_SETUP_DISPLAY" > "$temp_preference" ||
+           ! mv -f "$temp_preference" "$preference"; then
+            rm -f "$temp_preference"
+            echo "PATCH_FAIL_MSG:Could not save your display choice. Check that the card is writable."
+            exit 1
+        fi
+        ;;
+esac
 echo "Scott Pilgrim EX: Checking files and preparing the game."
-bash "$gamedir/repack.src" 2>&1 | tee "$gamedir/repack.log"
+bash "$GAMEDIR/repack.src" 2>&1 | tee "$GAMEDIR/repack.log"
 results=("${PIPESTATUS[@]}")
 if [ "${results[0]}" -eq 0 ] && [ "${results[1]}" -eq 0 ] &&
    [ -f .patch_done ] && [ -f .astc_done ] && [ -f .intro_done ]; then
