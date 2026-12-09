@@ -1,3 +1,5 @@
+#!/bin/bash
+
 XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 
 if [ -d "/opt/system/Tools/PortMaster/" ]; then
@@ -27,7 +29,7 @@ export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 
 $ESUDO chmod +x "$GAMEDIR/$BINARY"
 
-$GPTOKEYB "$BINARY" &
+$GPTOKEYB2 "$BINARY" -c "./0rbe.ini" &
 pm_platform_helper "$GAMEDIR/$BINARY"
 ORBE_SAVE_DIR="$GAMEDIR/conf" ./$BINARY
 
