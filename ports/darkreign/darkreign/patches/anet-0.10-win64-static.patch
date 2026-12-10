@@ -1,3 +1,73 @@
+diff --git a/demo/utils/dpcrc32.c b/demo/utils/dpcrc32.c
+--- a/demo/utils/dpcrc32.c
++++ b/demo/utils/dpcrc32.c
+@@ -68,6 +68,6 @@
+ #include <stdio.h>
+ #include "dpcrc32.h"
+ 
+-static unsigned long crc32_table[256];
++static uint32_t crc32_table[256];
+ /* Initialized first time "crc32()" is called. If you prefer, you can
+  * statically initialize it at compile time. [Another exercise.]
+@@ -81,16 +81,16 @@
+ static void init_crc32()
+ {
+ 	int i, j;
+-	unsigned long c;
++	uint32_t c;
+ 
+ 	for (i = 0; i < 256; ++i) {
+-		for (c = i << 24, j = 8; j > 0; --j)
++		for (c = (uint32_t)i << 24, j = 8; j > 0; --j)
+ 			c = c & 0x80000000 ? (c << 1) ^ CRC32_POLY : (c << 1);
+ 		crc32_table[i] = c;
+ 	}
+ }
+ 
+-unsigned long dp_crc32_inc(unsigned char *buf, int len, unsigned long crc)
++uint32_t dp_crc32_inc(unsigned char *buf, int len, uint32_t crc)
+ {
+ 	unsigned char *p;
+ 
+@@ -101,19 +101,19 @@
+ 	return crc;
+ }
+ 
+-unsigned long dp_crc32(unsigned char *buf, int len)
++uint32_t dp_crc32(unsigned char *buf, int len)
+ {
+ 	/* preload shift register, per CRC-32 spec */
+ 	/* transmit complement, per CRC-32 spec */
+-	return ~dp_crc32_inc(buf, len, 0xffffffff);
++	return ~dp_crc32_inc(buf, len, UINT32_MAX);
+ }
+ 
+ #define BUF_SIZE 8192
+-unsigned long dp_fil_crc32(FILE *fp)
++uint32_t dp_fil_crc32(FILE *fp)
+ {
+ 	int nread;
+ 	unsigned char buf[BUF_SIZE];
+-	unsigned long  crc;
++	uint32_t crc;
+ 
+ 	if (!crc32_table[1])    /* if not already done, */
+ 		init_crc32();   /* build table */
+diff --git a/demo/utils/dpcrc32.h b/demo/utils/dpcrc32.h
+--- a/demo/utils/dpcrc32.h
++++ b/demo/utils/dpcrc32.h
+@@ -17,6 +17,8 @@
+ 
+ */
+ 
+-unsigned long dp_crc32_inc(unsigned char *buf, int len, unsigned long crc);
+-unsigned long dp_crc32(unsigned char *buf, int len);
+-unsigned long dp_fil_crc32(FILE *fp);
++#include <stdint.h>
++
++uint32_t dp_crc32_inc(unsigned char *buf, int len, uint32_t crc);
++uint32_t dp_crc32(unsigned char *buf, int len);
++uint32_t dp_fil_crc32(FILE *fp);
 diff --git a/demo/utils/eclock.c b/demo/utils/eclock.c
 index 6d8df0b..23096f8 100644
 --- a/demo/utils/eclock.c
@@ -40,7 +110,7 @@ index 663cfb8..6f9dec8 100644
 --- a/h/anet.h
 +++ b/h/anet.h
 @@ -1,3 +1,4 @@
-+/* DarkReignRE: win64 static anet2 + Linux LP64 nonblocking UDP; host-loss v1 */
++/* DarkReignRE: win64 static anet2 + Linux LP64 nonblocking UDP; portmaster-mp v1 */
  /* 
  Copyright (C) 1995-2001 Activision, Inc.
  
@@ -990,6 +1060,107 @@ index 8447def..796670a 100644
  			(fread(pkey, sizeof(char), pkeylen, fp) != (size_t)pkeylen)) {
  			DPRINT(("dptab_peer_thaw: can't read pub %d.\n",i));
  			return dp_RES_BAD;
+diff --git a/src/dp/enumsrv2.c b/src/dp/enumsrv2.c
+--- a/src/dp/enumsrv2.c
++++ b/src/dp/enumsrv2.c
+@@ -64,9 +64,9 @@
+ /* Hidden definition of the reserved field in dp_serverInfo_t */
+ #include "dppack1.h"
+ typedef struct {
+-	long reserved PACK;
+-	short i_rtt PACK;					/* next entry in rtt_ms to overwrite */
+-	short rtt_ms[dp_SERVER_NPINGS] PACK;/* roundtrip time, msec; -1 if empty */
++	int32_t reserved PACK;
++	int16_t i_rtt PACK;					/* next entry in rtt_ms to overwrite */
++	int16_t rtt_ms[dp_SERVER_NPINGS] PACK;/* roundtrip time, msec; -1 if empty */
+ } dp_serverInfo_reserved_t;
+ #include "dppackn.h"
+ 
+@@ -87,6 +87,7 @@
+ 		dp_ping_packet_t body PACK;
+ 	} pkt;
+ 	playerHdl_t h;
++	const uint32_t stamp = (uint32_t)dp->now;
+ 	dp_species_t sessbuf;
+ 	
+ 	/* Note: fields of ping packet are:
+@@ -102,13 +103,13 @@
+ 	 */
+ 	pkt.tag = dp_PING_PACKET_ID;
+ 	pkt.body.karma = 0;
+-	pkt.body.len = sizeof(clock_t) + dp->dpio->myAdrLen + sizeof(sessType);
++	pkt.body.len = sizeof(stamp) + dp->dpio->myAdrLen + sizeof(sessType);
+ 	pkt.body.pktnum = SERVER_PING_MAGIC_PKTNUM1;
+ 	memset(pkt.body.data, 0, sizeof(pkt.body.data));
+-	memcpy(pkt.body.data, &dp->now, sizeof(clock_t));
++	memcpy(pkt.body.data, &stamp, sizeof(stamp));
+ 
+ 	/* Save address for purpose of matching up with hostname later */
+-	memcpy(pkt.body.data+4, adrbuf, dp->dpio->myAdrLen);
++	memcpy(pkt.body.data+sizeof(stamp), adrbuf, dp->dpio->myAdrLen);
+ 
+ 	/* always store session type last */
+ 	sessbuf = SwapBytes2(sessType);
+@@ -132,7 +133,7 @@
+ 			+sizeof(pkt.body.karma)
+ 			+sizeof(pkt.body.len)
+ 			+sizeof(pkt.body.pktnum)
+-			+sizeof(long)
++			+sizeof(stamp)
+ 			+dp->dpio->myAdrLen
+ 			+sizeof(dp_species_t)
+ 			,NULL);
+@@ -335,6 +336,7 @@
+ 				bootstrap[nhosts].hostname));
+ 			nhosts++;
+ 		}
++		fclose(fp);
+ 		if (!nhosts) {
+ 			/* Return the default if read no hosts from bootserv.txt */
+ 			if (bootstrap)
+@@ -741,14 +743,19 @@
+ 		dp_packetType_t tag PACK;
+ 		dp_ping_packet_t body PACK;
+ 	} *pkt = (struct dpHSPRP_pkt_s *)buf;
+-	clock_t tStart;
++	uint32_t tStart;
+ 	unsigned char adrbuf[dp_MAX_ADR_LEN];
+ 	dp_result_t err;
+ 
+ 	/* Size of block of data in ping packet body */
+-	const size_t timeAndAdrlen = sizeof(clock_t) + dp->dpio->myAdrLen;
++	const size_t timeAndAdrlen = sizeof(tStart) + dp->dpio->myAdrLen;
++	const size_t headlen = offsetof(struct dpHSPRP_pkt_s, body) + offsetof(dp_ping_packet_t, data);
+ 	short *ps;	/* points to array of shorts at end of ping packet */
+ 
++	if (len < headlen || pkt->body.len > len - headlen ||
++		pkt->body.len < timeAndAdrlen + sizeof(dp_species_t))
++		return dp_RES_EMPTY;
++
+ 	DPRINT(("dpHandleServerPingResponsePacket: karma %d, pktnum %d\n", pkt->body.karma, pkt->body.pktnum));
+ 	if (!(pkt->body.pktnum & SERVER_PING_MAGIC_PKTNUM1)) {
+ 		/* It's not my server ping */
+@@ -760,7 +767,7 @@
+ 		return dp_RES_BUG;
+ 
+ 	/* Get a pointer to the server record */
+-	memcpy(adrbuf, pkt->body.data+sizeof(clock_t), dp->dpio->myAdrLen);
++	memcpy(adrbuf, pkt->body.data+sizeof(tStart), dp->dpio->myAdrLen);
+ 	err = dptab_get_bykey(dp->serverpings, adrbuf, dp->dpio->myAdrLen, (void **)&server, &serverlen);
+ 	if (err != dp_RES_OK) {
+ 		/* Odd - we didn't ping them... */
+@@ -770,8 +777,9 @@
+ 	serv = *server;
+ 
+ 	/* Figure out the round-trip time delay and store it. */
+-	memcpy(&tStart, pkt->body.data, sizeof(clock_t));
+-	RES(&serv)->rtt_ms[RES(&serv)->i_rtt] = (short) (((dp->now - tStart)*1000L)/dp->dpio->clocksPerSec);
++	memcpy(&tStart, pkt->body.data, sizeof(tStart));
++	RES(&serv)->rtt_ms[RES(&serv)->i_rtt] =
++		(short)(((uint64_t)((uint32_t)dp->now - tStart) * 1000U) / dp->dpio->clocksPerSec);
+ 
+ 	ps = (short *)(pkt->body.data + timeAndAdrlen);
+ 	serv.sessType = SwapBytes2(*ps); ps++;
 diff --git a/src/linux/uudp/uudps.c b/src/linux/uudp/uudps.c
 index be35c3b..adfb059 100644
 --- a/src/linux/uudp/uudps.c
@@ -1002,7 +1173,7 @@ index be35c3b..adfb059 100644
  #include "commapi.h"
  
  #include "dictset.h"
-@@ -120,10 +121,13 @@ typedef struct sockaddr_in sockaddr_in;
+@@ -120,15 +121,34 @@ typedef struct sockaddr_in sockaddr_in;
  typedef struct sockaddr sockaddr;
  
  /* Holds an IP address and port */
@@ -1016,8 +1187,30 @@ index be35c3b..adfb059 100644
 +_Static_assert(sizeof(addr_t) == 6, "UDP wire address must be six bytes");
  
  /* Second address of a peer (can assume it's his private, internal adr) */
++#define UUDP_HDL2_NONE 0x01
++#define UUDP_HDL2_LIVE 0x02
++#pragma pack(push, 1)
  typedef struct uudps_peer2_s {
-@@ -207,7 +211,7 @@ commNoOp(
+-	addr_t peer;  /* address; must be first field */
++	unsigned char status PACK;
++	addr_t peer PACK;
+ } uudps_peer2_t;
++#pragma pack(pop)
++
++static dcst_key_t uudp_find_secondary(dcst_t secondary, const addr_t *addr)
++{
++	uudps_peer2_t peer = {0, *addr};
++	dcst_key_t handle = dcstFindKey(secondary, &peer);
++	if (handle == dcst_INVALID_KEY) {
++		peer.status = UUDP_HDL2_LIVE;
++		handle = dcstFindKey(secondary, &peer);
++	}
++	return handle;
++}
+ 
+ /* Handle type */
+ typedef dcst_key_t handle_t;
+@@ -207,7 +227,7 @@ commNoOp(
  	commNoOpResp_t* resp,	/* (output) status */
  	void *commPtr)
  {
@@ -1026,7 +1219,7 @@ index be35c3b..adfb059 100644
  	commNoOpResp_t	respDummy;
  
  	DPRINT(("commNoOp: uudps\n"));
-@@ -246,97 +250,30 @@ commNoOp(
+@@ -246,97 +266,30 @@ commNoOp(
  
   Returns TRUE on success, FALSE on failure.
  --------------------------------------------------------------------------*/
@@ -1145,7 +1338,7 @@ index be35c3b..adfb059 100644
  /*-------------------------------------------------------------------------
   Initialize the communications layer.
  -------------------------------------------------------------------------*/
-@@ -346,132 +283,68 @@ commInit(
+@@ -346,132 +299,68 @@ commInit(
  	commInitResp_t* resp,	/* (output) status */
  	void *commPtr)				/* comm context */
  {
@@ -1321,7 +1514,7 @@ index be35c3b..adfb059 100644
  }
  
  
-@@ -484,7 +357,7 @@ commTerm(
+@@ -484,7 +373,7 @@ commTerm(
  	commTermResp_t* resp,	/* (output) status */
  	void *commPtr)			/* comm context */
  {
@@ -1330,7 +1523,7 @@ index be35c3b..adfb059 100644
  
  	DPRINT(("commTerm: uudps\n"));
  	(void) req;
-@@ -501,6 +374,7 @@ commTerm(
+@@ -501,6 +390,7 @@ commTerm(
  	dcstDestroy(comm->uudp_secondary);
  	memset(comm, 0x00, sizeof (comm_t));
  	free(comm);
@@ -1338,7 +1531,7 @@ index be35c3b..adfb059 100644
  
  	/* Return status */
  	if (resp != NULL)
-@@ -514,7 +388,7 @@ commTerm(
+@@ -514,7 +404,7 @@ commTerm(
  * readable so that ~\commdll\src\unix\dp\dpdll.c can implement
  * its "horrible kluge".
  */
@@ -1347,7 +1540,7 @@ index be35c3b..adfb059 100644
  {
  	comm_DRIVER_SIGNATURE,
  	sizeof(comm_driverInfo_t),
-@@ -522,7 +396,9 @@ comm_driverInfo_t uudp_commDriverInfo =
+@@ -522,7 +412,9 @@ comm_driverInfo_t uudp_commDriverInfo =
  	0x0100,							/* version */
  	(comm_DRIVER_IS_VISIBLE
  	| comm_DRIVER_ALLOWS_GAMELIST
@@ -1357,7 +1550,7 @@ index be35c3b..adfb059 100644
  	| comm_DRIVER_JUMBO_PACKETS),
  	0
  };
-@@ -566,7 +442,7 @@ commPlayerInfo(
+@@ -566,7 +458,7 @@ commPlayerInfo(
  	void *commPtr)				/* comm context */
  {
  	commPlayerInfoResp_t respDummy;
@@ -1366,7 +1559,30 @@ index be35c3b..adfb059 100644
  
  	/* Protect against invalid arguments */
  	assert(validateComm(comm));
-@@ -653,7 +529,7 @@ commTxFull(
+@@ -624,16 +516,20 @@ commPlayerInfo(
+ 	/* Set status */
+ 	resp->status = comm_STATUS_OK;
++	resp->address2 = NULL;
++	resp->flags = 0;
+ 
+ 	/* Check for second address */
+ 	if (req->player != PLAYER_ME) {
+ 		uudps_peer2_t *ptr2;
+ 		ptr2 = (uudps_peer2_t*)dcstFindValue(comm->uudp_secondary, req->player);
+-		if (ptr2) {
++		if (ptr2 && ptr2->status != UUDP_HDL2_NONE) {
+ 			comm->adr2 = *ptr2;
+-			resp->address2 = &comm->adr2;
++			resp->address2 = (unsigned char *)&comm->adr2 + offsetof(uudps_peer2_t, peer);
+ 			resp->status = comm_STATUS_DUAL_ADDRESS;
++			if (ptr2->status & UUDP_HDL2_LIVE)
++				resp->flags |= comm_PLAYERINFO_2NDLIVE;
+ 		}
+ 	}
+ 
+ 
+ 	return TRUE;
+@@ -653,7 +549,7 @@ commTxFull(
  	commTxFullResp_t* resp,	/* */
  	void *commPtr)			/* comm context */
  {
@@ -1375,7 +1591,7 @@ index be35c3b..adfb059 100644
  	commTxFullReq_t reqDummy;
  	commTxFullResp_t respDummy;
  
-@@ -685,7 +561,7 @@ commTxPkt(
+@@ -685,7 +581,7 @@ commTxPkt(
  	commTxPktResp_t* resp,	/* (output) status */
  	void *commPtr)			/* comm context */
  {
@@ -1384,7 +1600,30 @@ index be35c3b..adfb059 100644
  	commTxPktResp_t	respDummy;
  	sockaddr_in sockAddr;
  	addr_t* pAddr;
-@@ -756,14 +632,13 @@ commPeekPkt(
+@@ -729,8 +625,20 @@ commTxPkt(
+ 	DPRINT(("commTxPkt: sendto(%d, %p, %d, 0, %x, %d)\n",
+ 					uudp_sock, req->buffer, req->length,
+ 					(const sockaddr *)&sockAddr, sizeof(sockAddr)));*/
+-	if (sendto(comm->uudp_sock, req->buffer, req->length, 0,
+-			(const sockaddr *)&sockAddr, sizeof(sockAddr)) < 0) {
++	int sent = sendto(comm->uudp_sock, req->buffer, req->length, 0,
++			(const sockaddr *)&sockAddr, sizeof(sockAddr)) >= 0;
++	if (req->dest != PLAYER_BROADCAST) {
++		const uudps_peer2_t *secondary = dcstFindValue(comm->uudp_secondary, req->dest);
++		if (secondary && (secondary->status & UUDP_HDL2_LIVE) &&
++			(secondary->peer.addr != pAddr->addr || secondary->peer.port != pAddr->port)) {
++			sockAddr.sin_addr.s_addr = secondary->peer.addr;
++			sockAddr.sin_port = secondary->peer.port;
++			if (sendto(comm->uudp_sock, req->buffer, req->length, 0,
++					(const sockaddr *)&sockAddr, sizeof(sockAddr)) >= 0)
++				sent = 1;
++		}
++	}
++	if (!sent) {
+ 		DPRINT(("commTxPkt: sendto fails, errno %d\n", errno));
+ 		resp->status = comm_STATUS_FULL;
+ 		return FALSE;
+@@ -756,14 +664,13 @@ commPeekPkt(
  	commPeekPktResp_t* resp,	/* */
  	void *commPtr)			/* comm context */
  {
@@ -1400,7 +1639,7 @@ index be35c3b..adfb059 100644
  	if (NULL == req)
  		req = memset(&reqDummy, 0, sizeof(*req));
  	if (NULL == resp)
-@@ -789,12 +664,12 @@ commRxPkt(
+@@ -789,12 +696,12 @@ commRxPkt(
  	commRxPktResp_t* resp,	/* (output) packet size, status */
  	void *commPtr)			/* comm context */
  {
@@ -1415,7 +1654,23 @@ index be35c3b..adfb059 100644
  
  	/* Protect against invalid arguments */
  	assert(validateComm(comm));
-@@ -910,11 +785,13 @@ commScanAddr(
+@@ -873,6 +780,15 @@ commRxPkt(
+ 	addr.addr = sockAddr.sin_addr.s_addr;
+ 	addr.port = sockAddr.sin_port;
+ 	resp->src = getHandleFromAddress(comm->uudp_handles, &addr);
++	if (resp->src == dcst_INVALID_KEY) {
++		const handle_t handle = uudp_find_secondary(comm->uudp_secondary, &addr);
++		if (handle != dcst_INVALID_KEY &&
++			dcstReplaceEx(comm->uudp_handles, handle, &addr) == handle) {
++			uudps_peer2_t secondary = {UUDP_HDL2_NONE, addr};
++			dcstReplaceEx(comm->uudp_secondary, handle, &secondary);
++			resp->src = handle;
++		}
++	}
+ 	if(dcst_INVALID_KEY == resp->src) {
+ 		resp->src = PLAYER_NONE;
+ 		assert(sizeof(addr_t) <= comm_MAX_ADR_LEN);
+@@ -910,11 +826,13 @@ commScanAddr(
  	commScanAddrResp_t* resp,	/* (output) addr len, status */
  	void *commPtr)				/* comm context */
  {
@@ -1432,7 +1687,7 @@ index be35c3b..adfb059 100644
  
  	/* Protect against invalid arguments */
  	assert(validateComm(comm));
-@@ -933,29 +810,34 @@ commScanAddr(
+@@ -933,29 +851,34 @@ commScanAddr(
  
  	DPRINT(("commScanAddr(%s):\n", req->printable));
  
@@ -1480,7 +1735,7 @@ index be35c3b..adfb059 100644
  	}
  
  	/* Save and return */
-@@ -986,7 +868,7 @@ commPrintAddr(
+@@ -986,7 +909,7 @@ commPrintAddr(
  	commPrintAddrResp_t* resp,  /* (output) status */
  	void *commPtr)				/* comm context */
  {
@@ -1489,7 +1744,7 @@ index be35c3b..adfb059 100644
  	commPrintAddrResp_t respDummy;
  	char * strAddr;
  	char strPort[128];
-@@ -1046,7 +928,7 @@ commSayBye(
+@@ -1046,7 +969,7 @@ commSayBye(
  	commSayByeResp_t* resp,	/* */
  	void *commPtr)			/* comm context */
  {
@@ -1498,7 +1753,7 @@ index be35c3b..adfb059 100644
  	commSayByeResp_t		respDummy;
  
  	DPRINT(("commSayBye:\n"));
-@@ -1094,7 +976,7 @@ commSayHi(
+@@ -1094,7 +1017,7 @@ commSayHi(
  	commSayHiResp_t* resp,	/* (output) handle, status */
  	void *commPtr)				/* comm context */
  {
@@ -1507,7 +1762,39 @@ index be35c3b..adfb059 100644
  	commSayHiResp_t respDummy;
  
  	DPRINT(("commSayHi: uudps\n"));
-@@ -1154,14 +1036,13 @@ commGroupAlloc(
+@@ -1118,12 +1041,28 @@ commSayHi(
+ 
+ 	/* Find or assign a handle for this address */
+ 	resp->player = getHandleFromAddress(comm->uudp_handles, req->address);
+-	if(resp->player == dcst_INVALID_KEY) {
++	if (resp->player == dcst_INVALID_KEY)
++		resp->player = uudp_find_secondary(comm->uudp_secondary, req->address);
++	if (resp->player == dcst_INVALID_KEY && req->address2) {
++		resp->player = getHandleFromAddress(comm->uudp_handles, req->address2);
++		if (resp->player == dcst_INVALID_KEY)
++			resp->player = uudp_find_secondary(comm->uudp_secondary, req->address2);
++	}
++	if (resp->player == dcst_INVALID_KEY)
+ 		resp->player = dcstAdd(comm->uudp_handles, req->address);
+-		if (req->address2) {
+-			dcstAddEx(comm->uudp_secondary, resp->player, req->address2);
++	if (resp->player != dcst_INVALID_KEY && req->address2 &&
++		resp->player != comm->uudp_myHdl && resp->player != comm->uudp_broadcastHdl) {
++		const addr_t *primary = getAddressFromHandle(comm->uudp_handles, resp->player);
++		const addr_t *alternate = memcmp(primary, req->address2, sizeof(addr_t)) == 0 ?
++			req->address : req->address2;
++		if (memcmp(primary, alternate, sizeof(addr_t)) != 0) {
++			uudps_peer2_t secondary = {req->flags & comm_SAYHI_2NDLIVE ? UUDP_HDL2_LIVE : 0, *alternate};
++			if (dcstFindValue(comm->uudp_secondary, resp->player))
++				dcstReplaceEx(comm->uudp_secondary, resp->player, &secondary);
++			else
++				dcstAddEx(comm->uudp_secondary, resp->player, &secondary);
+ 		}
+ 	}
+ 
+ 	/* Translate handles to commapi values */
+ 	if(resp->player == dcst_INVALID_KEY) {
+@@ -1154,14 +1093,13 @@ commGroupAlloc(
  	commGroupAllocResp_t* resp,	/* */
  	void *commPtr)				/* comm context */
  {
@@ -1523,7 +1810,7 @@ index be35c3b..adfb059 100644
  	if (NULL == req)
  		req = memset(&reqDummy, 0, sizeof(*req));
  	if (NULL == resp)
-@@ -1185,14 +1066,13 @@ commGroupFree(
+@@ -1185,14 +1123,13 @@ commGroupFree(
  	commGroupFreeResp_t* resp,	/* */
  	void *commPtr)				/* comm context */
  {
@@ -1539,7 +1826,7 @@ index be35c3b..adfb059 100644
  	if (NULL == req)
  		req = memset(&reqDummy, 0, sizeof(*req));
  	if (NULL == resp)
-@@ -1215,14 +1095,13 @@ commGroupAdd(
+@@ -1215,14 +1152,13 @@ commGroupAdd(
  	commGroupAddResp_t* resp,	/* */
  	void *commPtr)				/* comm context */
  {
@@ -1555,7 +1842,7 @@ index be35c3b..adfb059 100644
  	if (NULL == req)
  		req = memset(&reqDummy, 0, sizeof(*req));
  	if (NULL == resp)
-@@ -1244,7 +1123,7 @@ commSetParam(
+@@ -1244,7 +1180,7 @@ commSetParam(
  	commSetParamResp_t* resp,	/* */
  	void *commPtr)				/* comm context */
  {
@@ -1564,7 +1851,7 @@ index be35c3b..adfb059 100644
  	commSetParamReq_t	reqDummy;
  	commSetParamResp_t	respDummy;
  
-@@ -1252,7 +1131,6 @@ commSetParam(
+@@ -1252,7 +1188,6 @@ commSetParam(
  		req->reqLen, req->param_num, req->param_value, req->param_value2));
  
  	/* Protect against invalid arguments */
@@ -1572,7 +1859,7 @@ index be35c3b..adfb059 100644
  	if (NULL == req)
  		req = memset(&reqDummy, 0, sizeof(*req));
  	if (NULL == resp)
-@@ -1262,6 +1140,11 @@ commSetParam(
+@@ -1262,6 +1197,11 @@ commSetParam(
  		return FALSE;
  	}
  
@@ -1584,7 +1871,7 @@ index be35c3b..adfb059 100644
  	/* Get the parameter */
  	resp->status = comm_STATUS_UNIMPLEMENTED;
  	switch (req->param_num) {
-@@ -1304,3 +1187,14 @@ commSetParam(
+@@ -1304,3 +1244,14 @@ commSetParam(
  	/* Return success or failure */
  	return (resp->status == comm_STATUS_OK);
  }
