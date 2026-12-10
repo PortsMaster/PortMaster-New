@@ -1,6 +1,6 @@
 ## Notes
 
-Thanks to herb for making Skull Head World, a game whose entire soundtrack is improvised live by its own synth engine.
+Thanks to [herb](https://github.com/negspect) for making Skull Head World, a game whose entire soundtrack is improvised live by its own synth engine.
 
 This port does not include the game: you need the Android build of skullheadworld (Unity 2022.3.8f1): its APK with its .obb files if it has any, or the .xapk, .apks or .aab it came as. Copy it into
 `ports/skullheadworld/gamedata/`, then start Skull Head World from the Ports menu. The first launch installs
@@ -29,7 +29,7 @@ the game's options are in `ports/skullheadworld/port.env`.
 The port folder is made by portmaster-unity's `pmu port new` from the port's settings,
 `port.toml`. On Linux or macOS with git and Docker (pmu runs in Docker: setup-rs/tools/pmu.sh):
 
-```sh
+```bash
 git clone --recurse-submodules https://github.com/wild1walker/portmaster-unity.git
 cd portmaster-unity
 runtime/build.sh                                            # ua_host64, the runtime (Docker)

@@ -175,7 +175,7 @@ if [ "${UA_LEARN:-1}" != 0 ] && [ "$(cat "$GAMEDIR/data/learn.stamp" 2>/dev/null
   rm -rf "$L"
 fi
 
-$GPTOKEYB2 "$UA_HOST" &   # PortMaster's quit hotkey (Start+Select): kill switch, no keys mapped
+$GPTOKEYB2 "$UA_HOST" > /dev/null 2>&1 &   # quit hotkey only (the kill switch); no mapping
 pm_platform_helper "$GAMEDIR/$UA_HOST"
 
 ./ua_host64 "$GAMEDIR"
