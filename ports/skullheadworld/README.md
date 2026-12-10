@@ -18,12 +18,10 @@ the game's options are in `ports/skullheadworld/port.env`.
 | Button | Action |
 |--|--|
 | D-pad | Move |
-| A | Action: start the game, select menu items (Enter) |
-| B | Action: same as A (Enter) |
-| X | Action: same as A (Enter) |
-| Y | Action: same as A (Enter) |
-| Start | Settings menu (Escape) |
-| Select | High-resolution screenshot (Tab) |
+| Left stick | Move, full analog range (devices with a stick) |
+| Right stick | Mirrors the left stick (accessibility) |
+| A / B / X / Y | Action: start the game, select menu items, pause |
+| Start | Settings menu (the game's own options, including vsync) |
 | Start + Select | Quit (PortMaster hotkey) |
 
 ## Compile
