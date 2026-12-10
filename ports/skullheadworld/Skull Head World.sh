@@ -131,10 +131,12 @@ chmod +x "$GAMEDIR/$UA_HOST"
 [ -f "$GAMEDIR/pmhwdec/pmhwdec-cedard" ] && chmod +x "$GAMEDIR/pmhwdec/pmhwdec-cedard"   # libpmhwdec's Allwinner decoder, where the port ships it
 
 # silent run at setup that learns this handheld's speed profile; play only reads the lists it makes
-learn_stamp="$(cksum < "$GAMEDIR/$UA_HOST" | cut -d' ' -f1) $(cksum < "$0" | cut -d' ' -f1) $(stat -c %Y "$GAMEDIR/.setup_done" 2>/dev/null)"
+# (sizes and times instead of cksum: busybox distros like EmuELEC/Rocknix may not ship cksum)
+learn_stamp="$(stat -c '%s-%Y' "$GAMEDIR/$UA_HOST" 2>/dev/null) $(stat -c '%s-%Y' "$0" 2>/dev/null) $(stat -c %Y "$GAMEDIR/.setup_done" 2>/dev/null)"
 if [ "$(cat "$GAMEDIR/data/learn.stamp" 2>/dev/null)" != "$learn_stamp" ]; then
   mkdir -p "$GAMEDIR/data" && echo "$learn_stamp" > "$GAMEDIR/data/learn.stamp"   # (first: one try per build)
   learn_secs=90; learn_max=150
+  echo "learning: the game runs silently for up to 2 minutes on its own (once per update), then starts for real"
   pm_message "Skull Head World runs by itself for about 2 minutes, silently, to learn how it runs on this handheld (once after each update)."
   L="$GAMEDIR/.learn"; rm -rf "$L"
   mkdir -p "$L/data"
