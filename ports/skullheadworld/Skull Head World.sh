@@ -16,9 +16,7 @@ source $controlfolder/control.txt
 [ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source "${controlfolder}/mod_${CFW_NAME}.txt"
 get_controls
 
-# Skull Head World's own Android build, run natively by portmaster-unity's ua_host: its 64-bit
-# (arm64-v8a) player with ua_host64. On the first launch the setup installs your copy from
-# ports/skullheadworld/gamedata/ (see README.md there). Made with `pmu port new` (apk route).
+# run natively by portmaster-unity's ua_host (apk route); setup installs your copy from gamedata/ (README there)
 
 GAMEDIR="/$directory/ports/skullheadworld"
 cd $GAMEDIR
@@ -96,9 +94,7 @@ for d in setup donor gamedata/.setup; do
   [ -d "$GAMEDIR/$d" ] && rm -rf "${GAMEDIR:?}/$d" && echo "removed $d: the setup's, not needed to play"
 done
 
-# the built-in pad reaches the game as an Android gamepad (ua_host: SDL GameController ->
-# KeyEvent and MotionEvent); d-pad as the hat this build reads, every face button acts as A,
-# Start opens the game's menu, and the right stick mirrors the left (the game has one stick)
+# built-in pad as an Android gamepad: d-pad as the hat, every face button acts as A, Start opens the menu, right stick mirrors the left
 export SDL_GAMECONTROLLERCONFIG="${SDL_GAMECONTROLLERCONFIG:-$sdl_controllerconfig}"
 export UA_KEYMAP=start:escape
 export UA_HAT_SWAP=1
@@ -134,23 +130,20 @@ fi
 chmod +x "$GAMEDIR/$UA_HOST"
 [ -f "$GAMEDIR/pmhwdec/pmhwdec-cedard" ] && chmod +x "$GAMEDIR/pmhwdec/pmhwdec-cedard"   # libpmhwdec's Allwinner decoder, where the port ships it
 
-# The speed profile, learnt once per build by a silent run of the game on its own, never in play
-# (docs/porting.md "Learnt at setup"): play only reads the lists it makes (UA_JIT_WARM=read).
+# silent run at setup that learns this handheld's speed profile; play only reads the lists it makes
 learn_stamp="$(cksum < "$GAMEDIR/$UA_HOST" | cut -d' ' -f1) $(cksum < "$0" | cut -d' ' -f1) $(stat -c %Y "$GAMEDIR/.setup_done" 2>/dev/null)"
-if [ "${UA_LEARN:-1}" != 0 ] && [ "$(cat "$GAMEDIR/data/learn.stamp" 2>/dev/null)" != "$learn_stamp" ]; then
+if [ "$(cat "$GAMEDIR/data/learn.stamp" 2>/dev/null)" != "$learn_stamp" ]; then
   mkdir -p "$GAMEDIR/data" && echo "$learn_stamp" > "$GAMEDIR/data/learn.stamp"   # (first: one try per build)
-  learn_secs=${UA_LEARN_SECS:-90}; learn_max=${UA_LEARN_KILL_SECS:-$((learn_secs + 60))}
-  pm_message "Skull Head World runs by itself for about $((learn_secs / 60 + 1)) minutes, silently, to learn how it runs on this handheld (once after each update)."
+  learn_secs=90; learn_max=150
+  pm_message "Skull Head World runs by itself for about 2 minutes, silently, to learn how it runs on this handheld (once after each update)."
   L="$GAMEDIR/.learn"; rm -rf "$L"
   mkdir -p "$L/data"
   chmod +x "$GAMEDIR/$UA_HOST"
-  # (no HOME/XDG redirects: the run shares the CFW's home like play does; save data goes to the
-  # throwaway folder via UA_DATA_DIR, so the player's is untouched)
+  # (save data goes to the throwaway folder via UA_DATA_DIR; nothing of the player's is touched)
   ( export UA_DATA_DIR="$L/data" \
       UA_JIT_WARM=learn UA_GL_PROGCACHE=1 \
       UA_LEARN_SECS="$learn_secs" ANDROID_SLES_OUTPUT=none
     unset UA_AUDIO AUDIODEV ANDROID_SLES_PIPE_CMD UA_INPUT_SCRIPT
-    [ -n "${UA_LEARN_SCRIPT:-}" ] && export UA_INPUT_SCRIPT="$UA_LEARN_SCRIPT"
     exec setsid "./$UA_HOST" "$GAMEDIR" ) > "$GAMEDIR/learn.log" 2>&1 < /dev/null &
   learn_pid=$!; t=0
   while kill -0 "$learn_pid" 2>/dev/null && [ "$t" -lt "$learn_max" ]; do command sleep 1; t=$((t + 1)); done
