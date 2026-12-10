@@ -1,5 +1,4 @@
 #!/bin/bash
-# PORTMASTER: altosadventure.zip, Alto's Adventure.sh
 
 XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 
@@ -38,7 +37,7 @@ export UA_POINTER_BUTTONS=a:left
 BINARY="alto.aarch64"
 chmod +x "$GAMEDIR/$BINARY"
 pm_platform_helper "$GAMEDIR/$BINARY"
-$GPTOKEYB2 "$BINARY" -c "./altosadventure.ini" &
+$GPTOKEYB2 "$BINARY" &
 "$GAMEDIR/$BINARY" "$GAMEDIR/player"
 
 pm_finish
