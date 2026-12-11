@@ -4,10 +4,9 @@ Experimental bring-your-own-copy port of Alto's Adventure using [PortMaster Unit
 
 Thanks to Snowman and Noodlecake for creating the game and to wild1walker and the PortMaster Unity contributors for the runtime.
 
-Install [Alto's Adventure from Google Play](https://play.google.com/store/apps/details?id=com.noodlecake.altosadventure) on your own ARM64 Android device. Copy the APKs to `altosadventure/gamedata/` using one of these methods, then launch the port to import the game files.
+Install Alto's Adventure on your own ARM64 Android device. [Google Play listing](https://play.google.com/store/apps/details?id=com.noodlecake.altosadventure)
 
-- **Merged APK.** In AntiSplit M, choose **Select from installed apps**, select Alto's Adventure, and save the merged APK. Copy it to `altosadventure/gamedata/`.
-- **Split APKs.** With Android Debug Bridge (ADB) set up, run `adb shell pm path com.noodlecake.altosadventure`. Use `adb pull` on each returned APK path, omitting the `package:` prefix. Copy `base.apk` and its split APKs, including the ARM64 split, to `altosadventure/gamedata/`.
+Export an `.apks` backup of the installed game that includes the base APK and all its split APKs. Send the backup to your computer with LocalSend, copy it into `altosadventure/gamedata/`, and launch the port.
 
 Tested with Google Play version 1.8.34 (version code 500200).
 
