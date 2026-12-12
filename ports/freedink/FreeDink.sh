@@ -33,6 +33,7 @@ if [ -f gamedata.tar.gz ]; then
   rm -f gamedata.tar.gz
 fi
 
+mkdir -p "$GAMEDIR/conf/.dink"
 bind_directories ~/.dink "$GAMEDIR/conf/.dink"
 
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
