@@ -151,6 +151,17 @@ if [ ! -f "$W/.step_import" ]; then
   APK_BACKEND=$(apk_field backend); APK_VERSION_NAME=$(apk_field version_name)
   [ -n "$APK_PACKAGE" ] && [ -n "$APK_ABI" ] || fail "Reading the game's files failed (see patchlog.txt)."
   echo "the game: $APK_PACKAGE $APK_VERSION_NAME, Unity $APK_UNITY_VERSION, $APK_BACKEND; its $APK_ABI player"
+  # the release this port plays is the developer's build with two patches inside (frame pacing's
+  # Swappy off, the audio buffer doubled); any other copy runs choppy with garbled audio, so it
+  # is refused here instead of installing — the same build, from the link the README gives.
+  if [ -f "$A/base.apk" ] && command -v unzip >/dev/null 2>&1; then
+    ggm_b1=$(unzip -p "$A/base.apk" assets/bin/Data/globalgamemanagers 2>/dev/null | dd bs=1 skip=1555 count=1 2>/dev/null | od -An -tu1 | tr -d ' \n')
+    ggm_b2=$(unzip -p "$A/base.apk" assets/bin/Data/globalgamemanagers 2>/dev/null | dd bs=1 skip=14493 count=1 2>/dev/null | od -An -tu1 | tr -d ' \n')
+    { [ -n "$ggm_b1" ] && [ "$ggm_b1" = 0 ] && [ "$ggm_b2" = 2 ]; } || {
+      rm -rf "$A"
+      fail "This game build is the plain one, without the patches this port needs (it would run choppy with garbled audio). Get the patched APK from the link in the port's README, put it in gamedata/, and launch again."
+    }
+  fi
   if [ -n "$GAME_PACKAGE" ] && [ "$GAME_PACKAGE" != "$APK_PACKAGE" ]; then
     rm -rf "$A"
     fail "This port is made for $PORT_TITLE ($GAME_PACKAGE); your files are $APK_PACKAGE (another game?)."
