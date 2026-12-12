@@ -40,7 +40,7 @@ mkdir -p "$GAMEDIR/conf"
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 $ESUDO chmod +x "$GAMEDIR/$BINARY"
 
-$GPTOKEYB2 "endlesssky" -c "./endlesssky.ini" &
+$GPTOKEYB2 "endlesssky" &
 pm_platform_helper "$GAMEDIR/$BINARY"
 ./$BINARY --resources "$GAMEDIR/gamedata" --config "$GAMEDIR/conf"
 
