@@ -23,6 +23,16 @@ FRONTEND=minife.${DEVICE_ARCH}
 cd "$GAMEDIR"
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
+if [ -f gamedata.tar.gz ]; then
+  pm_message "Extracting FreeDink game data..." --title "Please wait"
+  if ! (set -o pipefail; gunzip -c gamedata.tar.gz | tar --no-same-owner -xf -); then
+    pm_show_error "Could not extract game data. Check free space and launch again." --title "Extraction failed"
+    pm_finish
+    exit 1
+  fi
+  rm -f gamedata.tar.gz
+fi
+
 bind_directories ~/.dink "$GAMEDIR/conf/.dink"
 
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"

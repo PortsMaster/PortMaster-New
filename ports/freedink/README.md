@@ -2,7 +2,7 @@
 
 Thanks to RTsoft, Sylvain Beucler, Keiran Harcombe and all [FreeDink contributors](https://www.gnu.org/software/freedink/credits). Original PortMaster port and MiniFE port by [Cebion](https://github.com/Cebion/minife).
 
-Ready to run with GNU replacement audio. See [component licenses and sources](freedink/licenses/COMPONENTS.md).
+Ready to run with GNU replacement audio. The first launch extracts `gamedata.tar.gz` before MiniFE opens. See [component licenses and sources](freedink/licenses/COMPONENTS.md).
 
 ## D-Mod Support
 
