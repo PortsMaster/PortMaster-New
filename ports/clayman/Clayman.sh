@@ -84,9 +84,3 @@ if [[ "$PM_CAN_MOUNT" != "N" ]]; then
   $ESUDO umount "${godot_dir}"
 fi
 pm_finish
-
-# Snippets for future ports, all commented out. See the inline comments below.
-# die:   pm_show_error "$1" --title "$2" 2>/dev/null || echo "ERROR: $1" >&2
-# clean: trap 'westonwrap.sh cleanup; umount /tmp/godot /tmp/weston; pm_finish' EXIT
-# log:   echo "arch=$DEVICE_ARCH cfw=$CFW_NAME audio=PulseAudio"
-# exit:  game_status=$? ; exit "$game_status"
