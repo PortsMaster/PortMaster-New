@@ -117,7 +117,7 @@ export UA_HITCH_EVERY=500
 unset UA_PIC ${!UA_PIC_*} ${!UA_LOCKSTEP*} ${!UA_FRAME_HASH*} ${!UA_INPUT_MONKEY*}
 # ua_host's speedups that leave the picture and the play as they are (docs/runtime.md; port.env or
 # the environment wins, an empty value turns one off)
-[ -n "${UA_JIT_WARM+x}" ] || export UA_JIT_WARM=read
+[ -n "${UA_JIT_WARM+x}" ] || export UA_JIT_WARM=1   # play records what it compiles (data/jitwarm.txt) and later boots pre-compile it
 [ -n "${UA_GL_PROGCACHE+x}" ] || export UA_GL_PROGCACHE=1
 [ -n "${UA_GL_ARENA+x}" ] || export UA_GL_ARENA=1
 [ -n "${UA_GLES_POOL+x}" ] || export UA_GLES_POOL=1
@@ -130,45 +130,8 @@ fi
 chmod +x "$GAMEDIR/$UA_HOST"
 [ -f "$GAMEDIR/pmhwdec/pmhwdec-cedard" ] && chmod +x "$GAMEDIR/pmhwdec/pmhwdec-cedard"   # libpmhwdec's Allwinner decoder, where the port ships it
 
-# silent run at setup that learns this handheld's speed profile; play only reads the lists it makes
-# (sizes and times instead of cksum: busybox distros like EmuELEC/Rocknix may not ship cksum)
-learn_stamp="$(stat -c '%s-%Y' "$GAMEDIR/$UA_HOST" 2>/dev/null) $(stat -c '%s-%Y' "$0" 2>/dev/null) $(stat -c %Y "$GAMEDIR/.setup_done" 2>/dev/null)"
-if [ "$(cat "$GAMEDIR/data/learn.stamp" 2>/dev/null)" != "$learn_stamp" ]; then
-  mkdir -p "$GAMEDIR/data" && echo "$learn_stamp" > "$GAMEDIR/data/learn.stamp"   # (first: one try per build)
-  learn_secs=90; learn_max=150
-  echo "learning: the game runs silently for up to 2 minutes on its own (once per update), then starts for real"
-  pm_message "Skull Head World runs by itself for about 2 minutes, silently, to learn how it runs on this handheld (once after each update)."
-  L="$GAMEDIR/.learn"; rm -rf "$L"
-  mkdir -p "$L/data"
-  chmod +x "$GAMEDIR/$UA_HOST"
-  # (save data goes to the throwaway folder via UA_DATA_DIR; nothing of the player's is touched)
-  ( export UA_DATA_DIR="$L/data" \
-      UA_JIT_WARM=learn UA_GL_PROGCACHE=1 \
-      UA_LEARN_SECS="$learn_secs" ANDROID_SLES_OUTPUT=none
-    unset UA_AUDIO AUDIODEV ANDROID_SLES_PIPE_CMD UA_INPUT_SCRIPT
-    exec setsid "./$UA_HOST" "$GAMEDIR" ) > "$GAMEDIR/learn.log" 2>&1 < /dev/null &
-  learn_pid=$!; t=0
-  while kill -0 "$learn_pid" 2>/dev/null && [ "$t" -lt "$learn_max" ]; do command sleep 1; t=$((t + 1)); done
-  if kill -0 "$learn_pid" 2>/dev/null; then
-    echo "learning run: still running after $t s: stopped"
-    kill -TERM -- "-$learn_pid" 2>/dev/null; command sleep 5; kill -KILL -- "-$learn_pid" 2>/dev/null
-    wait "$learn_pid" 2>/dev/null; learn_rc=killed
-  else
-    wait "$learn_pid" 2>/dev/null; learn_rc=$?
-  fi
-  if [ "$learn_rc" = 0 ]; then
-    [ -s "$L/data/jitwarm.txt" ] && mv -f "$L/data/jitwarm.txt" "$GAMEDIR/data/jitwarm.txt"
-    for c in UnityShaderCache ua_progcache; do
-      [ -d "$L/data/cache/$c" ] || continue
-      mkdir -p "$GAMEDIR/data/cache/$c"
-      for f in "$L/data/cache/$c"/*; do [ -f "$f" ] && mv -f "$f" "$GAMEDIR/data/cache/$c/"; done
-    done
-    echo "learning run: done after $t s (log: learn.log)"
-  else
-    echo "learning run: ended ($learn_rc) after $t s: nothing kept, play goes on without a list (log: learn.log)"
-  fi
-  rm -rf "$L"
-fi
+# the pack-in warm list, copied in once (later plays append to the player's own copy)
+[ -f "$GAMEDIR/data/jitwarm.txt" ] || [ ! -f "$GAMEDIR/jitwarm.seed" ] || { mkdir -p "$GAMEDIR/data"; cp "$GAMEDIR/jitwarm.seed" "$GAMEDIR/data/jitwarm.txt"; }
 
 $GPTOKEYB2 "$UA_HOST" > /dev/null 2>&1 &   # quit hotkey only (the kill switch); no mapping
 pm_platform_helper "$GAMEDIR/$UA_HOST"
