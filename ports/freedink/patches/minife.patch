@@ -1,0 +1,399 @@
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -37,8 +37,6 @@
+ #include <guichan.hpp>
+ #include <guichan/sdl.hpp>
+ #include "SDL.h"
+-#include "SDL_image.h"
+-#include "SDL_framerate.h"
+ 
+ #include <sys/types.h>
+ #include <sys/stat.h>
+@@ -46,20 +44,61 @@
+ #include <dirent.h>
+ #include <stdio.h>
+ #include <cstring>
++#include <fstream>
+ 
+ using namespace std;
+-
+-/* Statically allocated string arrays, to store freedink parameters. */
+-int freedink_argc = 0; // Initialize at 0 since we'll dynamically add arguments
+-char freedink_argv[8][1024]; // Support up to 8 arguments (including --game and dmod)
+ 
+ /* SDL Variables */
+ SDL_Surface* screen = NULL;
+ SDL_Surface* background = NULL;
+-FPSmanager framerate_manager;
+-
+-gcn::SDLImageLoader imageLoader;
++
++// PortMaster, 2026-10-22: shipped BMPs avoid an SDL_image codec dependency chain.
++class BitmapImageLoader : public gcn::ImageLoader
++{
++public:
++    gcn::Image* load(const string& filename, bool convertToDisplayFormat = true) override
++    {
++        SDL_Surface* loaded = SDL_LoadBMP(filename.c_str());
++        if (!loaded)
++            throw GCN_EXCEPTION(string("Could not load ") + filename + ": " + SDL_GetError());
++#if SDL_BYTEORDER == SDL_BIG_ENDIAN
++        SDL_Surface* format = SDL_CreateRGBSurface(0, 0, 0, 32, 0xff000000, 0x00ff0000, 0x0000ff00, 0x000000ff);
++#else
++        SDL_Surface* format = SDL_CreateRGBSurface(0, 0, 0, 32, 0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000);
++#endif
++        SDL_Surface* converted = format ? SDL_ConvertSurface(loaded, format->format, 0) : NULL;
++        SDL_FreeSurface(loaded);
++        SDL_FreeSurface(format);
++        if (!converted)
++            throw GCN_EXCEPTION(string("Could not convert ") + filename);
++        gcn::Image* image = new gcn::SDLImage(converted, true);
++        if (convertToDisplayFormat)
++            image->convertToDisplayFormat();
++        return image;
++    }
++};
++
++BitmapImageLoader imageLoader;
+ gcn::ImageFont* font;
++
++bool is_dmod(const string& path)
++{
++    DIR* directory = opendir(path.c_str());
++    if (!directory)
++        return false;
++    bool valid = false;
++    while (struct dirent* entry = readdir(directory))
++    {
++        if (strcasecmp(entry->d_name, "dmod.diz") != 0 && strcasecmp(entry->d_name, "dink.ini") != 0)
++            continue;
++        struct stat info;
++        string marker = path + "/" + entry->d_name;
++        if (stat(marker.c_str(), &info) == 0 && S_ISREG(info.st_mode))
++            valid = true;
++    }
++    closedir(directory);
++    return valid;
++}
+ 
+ class Menu : public gcn::Gui
+ {
+@@ -85,14 +124,17 @@
+ 
+                     // Check if it's a directory and add it to the list
+                     struct stat buf;
+-                    stat(entry->d_name, &buf);
+-                    if (S_ISDIR(buf.st_mode))
++                    if (stat(entry->d_name, &buf) == 0 && S_ISDIR(buf.st_mode) && is_dmod(entry->d_name))
+                     {
+                         dmods.emplace_back(entry->d_name);
+                     }
+                 }
+                 closedir(dir);
+-                std::sort(dmods.begin(), dmods.end()); // Sort the list alphabetically
++                std::sort(dmods.begin(), dmods.end(), [](const string& a, const string& b) {
++                    if (a == "dink" || b == "dink")
++                        return a == "dink" && b != "dink";
++                    return a < b;
++                });
+             }
+         }
+ 
+@@ -103,7 +145,7 @@
+ 
+         std::string getElementAt(int i) override
+         {
+-            return dmods.at(i);
++            return i >= 0 && i < getNumberOfElements() ? dmods[i] : "";
+         }
+     };
+ 
+@@ -128,6 +170,8 @@
+     gcn::ListBox lb;
+     gcn::ScrollArea scroll;
+     TestActionListener al;
++    gcn::Label help_select;
++    gcn::Label help_options;
+ 
+ public:
+     gcn::CheckBox cb_sound{"Sound", true};
+@@ -136,7 +180,9 @@
+     gcn::CheckBox cb_truecolor{"True color", false};
+ 
+     Menu(SDL_Surface* screen)
+-        : label("Hello World"), lb(&lm), scroll(&lb)
++        : label("FreeDink adventures"), lb(&lm), scroll(&lb),
++          help_select("Up/Down: select   B/Start: launch"),
++          help_options("R1: next option   A: toggle   Select: exit")
+     {
+         // Set up graphics and input
+         graphics.setTarget(screen);
+@@ -145,23 +191,24 @@
+         this->setTop(&top);
+ 
+         // Configure layout and widgets
+-        top.setDimension(gcn::Rectangle(0, 50, 480, 222));
++        top.setDimension(gcn::Rectangle(0, 50, 640, 430));
+         top.setOpaque(true);
+ 
+-        top.add(&label, 400, 60);
+-        top.add(&scroll, 10, 10);
+-        top.add(&cb_sound, 270, 10);
+-        top.add(&cb_debug, 350, 10);
+-        top.add(&cb_m107, 270, 30);
+-        top.add(&cb_truecolor, 350, 30);
+-
+-        scroll.setSize(250, 202);
++        top.add(&label, 20, 10);
++        top.add(&scroll, 20, 50);
++        top.add(&cb_sound, 400, 60);
++        top.add(&cb_debug, 400, 100);
++        top.add(&cb_m107, 400, 140);
++        top.add(&cb_truecolor, 400, 180);
++        top.add(&help_select, 20, 360);
++        top.add(&help_options, 20, 390);
++
++        scroll.setSize(350, 280);
+         scroll.setOpaque(true);
+-        lb.setWidth(250 - scroll.getScrollbarWidth());
++        lb.setWidth(350 - scroll.getScrollbarWidth());
+ 
+         lb.setSelected(0);
+         lb.requestFocus();
+-        lb.addActionListener(&al);
+     }
+ 
+     ~Menu() override = default;
+@@ -191,7 +238,9 @@
+     acc += delta;
+ 
+     const double PI = 3.141592653589793;
+-    const double screen_height = 272.0; // Adjust as needed
++    const double screen_height = 480.0;
++
++    SDL_FillRect(screen, NULL, SDL_MapRGB(screen->format, 0, 0, 0));
+ 
+     for (int y = 0; y < background->h; ++y)
+     {
+@@ -199,7 +248,8 @@
+         SDL_Rect dst = {0, (Sint16)y};
+ 
+         // Create 10 vertical sine waves on the screen, each moving 2 waves/second
+-        dst.x = static_cast<int>(sin((y / screen_height * 2 * PI * 10) + (acc * PI * 2 / 1000)) * 3);
++        dst.x = (screen->w - background->w) / 2
++            + static_cast<int>(sin((y / screen_height * 2 * PI * 10) + (acc * PI * 2 / 1000)) * 3);
+ 
+         SDL_BlitSurface(background, &src, screen, &dst);
+     }
+@@ -214,15 +264,15 @@
+     if (SDL_Init(SDL_INIT_VIDEO) < 0)
+     {
+         cerr << "Unable to initialize SDL: " << SDL_GetError() << endl;
+-        exit(1);
++        exit(2);
+     }
+ 
+     // Set up the screen for fullscreen mode
+-    screen = SDL_SetVideoMode(480, 272, 32, SDL_HWSURFACE | SDL_DOUBLEBUF | SDL_FULLSCREEN);
++    screen = SDL_SetVideoMode(640, 480, 32, SDL_HWSURFACE | SDL_DOUBLEBUF | SDL_FULLSCREEN);
+     if (!screen)
+     {
+         cerr << "Unable to set video mode: " << SDL_GetError() << endl;
+-        exit(1);
++        exit(2);
+     }
+ 
+     // Fill the screen with black
+@@ -236,7 +286,7 @@
+     gcn::Image::setImageLoader(&imageLoader);
+     try
+     {
+-        font = new gcn::ImageFont("rpgfont.png",
++        font = new gcn::ImageFont("minife-data/rpgfont.bmp",
+                                   " "
+                                   "abcdefghijklmnopqrstuvwxyz"
+                                   "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+@@ -246,7 +296,7 @@
+     catch (gcn::Exception& e)
+     {
+         cerr << "Could not load font: " << e.getMessage() << endl;
+-        exit(1);
++        exit(2);
+     }
+     gcn::Widget::setGlobalFont(font);
+ 
+@@ -254,18 +304,15 @@
+     gui = new Menu(screen);
+ 
+     // Load and set the background image
+-    SDL_Surface* img = IMG_Load("background.png");
++    SDL_Surface* img = SDL_LoadBMP("minife-data/background.bmp");
+     if (!img)
+     {
+         cerr << "Error loading background image: " << SDL_GetError() << endl;
+-        exit(1);
++        exit(2);
+     }
+     background = SDL_DisplayFormat(img);
+     SDL_FreeSurface(img);
+ 
+-    // Set up framerate management (15 FPS)
+-    SDL_initFramerate(&framerate_manager);
+-    SDL_setFramerate(&framerate_manager, 15);
+ }
+ 
+ void print_event_type(Uint8 type)
+@@ -293,20 +340,18 @@
+     }
+ }
+ 
+-void run()
++bool run(const char* selection_path)
+ {
+     bool running = true;
+-    char current_path[1024];
+-
+-    // Get the current working directory (where minife and freedink are located)
+-    if (getcwd(current_path, sizeof(current_path)) == NULL)
+-    {
+-        perror("getcwd() error");
+-        return;
+-    }
++    char* cwd = getcwd(NULL, 0);
++    if (!cwd)
++        throw GCN_EXCEPTION("Could not determine the adventure directory");
++    string current_path(cwd);
++    free(cwd);
+ 
+     while (running)
+     {
++        Uint32 started = SDL_GetTicks();
+         SDL_Event event;
+         while (SDL_PollEvent(&event))
+         {
+@@ -316,41 +361,29 @@
+                 {
+                     running = false;
+                 }
+-                else if (event.key.keysym.sym == SDLK_RETURN) // Trigger when Enter is pressed
++                else if (event.key.keysym.sym == SDLK_RETURN)
+                 {
+                     // Get the selected DMOD folder
+                     string cur_dmod = gui->getListBox().getListModel()->getElementAt(gui->getListBox().getSelected());
+ 
+                     if (!cur_dmod.empty())
+                     {
+-                        // Reset the argument array and count
+-                        memset(freedink_argv, 0, sizeof(freedink_argv));
+-                        freedink_argc = 0;
+-
+-                        // Add arguments based on the GUI selections
+-                        if (!gui->cb_sound.isSelected()) { strcpy(freedink_argv[freedink_argc++], "-s"); }
+-                        if (gui->cb_debug.isSelected()) { strcpy(freedink_argv[freedink_argc++], "-d"); }
+-                        if (gui->cb_m107.isSelected()) { strcpy(freedink_argv[freedink_argc++], "-7"); }
+-                        if (gui->cb_truecolor.isSelected()) { strcpy(freedink_argv[freedink_argc++], "-t"); }
+-
+-                        // Add the --game argument and selected DMOD
+-                        strcpy(freedink_argv[freedink_argc++], "--game");
+-                        strcpy(freedink_argv[freedink_argc++], cur_dmod.c_str());
+-
+-                        // Construct the freedink command
+-                        char freedink_cmd[2048];
+-                        snprintf(freedink_cmd, sizeof(freedink_cmd), "%s/freedink", current_path);
+-
+-                        // Prepare arguments for execvp
+-                        char* argv[freedink_argc + 2]; // +2 for binary and NULL terminator
+-                        argv[0] = freedink_cmd;
+-                        for (int i = 0; i < freedink_argc; ++i) { argv[i + 1] = freedink_argv[i]; }
+-                        argv[freedink_argc + 1] = NULL;
+-
+-                        // Execute freedink
+-                        execvp(freedink_cmd, argv);
+-                        perror("Error launching freedink"); // If execvp fails
+-                        exit(EXIT_FAILURE);
++                        vector<string> arguments;
++                        if (!gui->cb_sound.isSelected()) arguments.push_back("--nosound");
++                        if (gui->cb_debug.isSelected()) arguments.push_back("--debug");
++                        if (gui->cb_m107.isSelected()) arguments.push_back("--v1.07");
++                        if (gui->cb_truecolor.isSelected()) arguments.push_back("--truecolor");
++                        arguments.push_back("--game");
++                        arguments.push_back(current_path + "/" + cur_dmod);
++
++                        // PortMaster owns engine launch and its separate input mapper.
++                        ofstream selection(selection_path, ios::binary | ios::trunc);
++                        for (const string& argument : arguments)
++                            selection.write(argument.c_str(), argument.size() + 1);
++                        selection.close();
++                        if (!selection)
++                            throw GCN_EXCEPTION("Could not write the selected adventure");
++                        return true;
+                     }
+                 }
+             }
+@@ -361,17 +394,19 @@
+ 
+             // Process GUI input and logic
+             dynamic_cast<gcn::SDLInput*>(gui->getInput())->pushInput(event);
+-            gui->logic();
+         }
+ 
+         // GUI updates
+-        gui->getLabel().setCaption(std::to_string(SDL_GetTicks()));
++        gui->logic();
+         background_draw();
+         gui->draw();
+ 
+         SDL_Flip(screen);  // Refresh the screen
+-        SDL_framerateDelay(&framerate_manager);  // Control frame rate
+-    }
++        Uint32 elapsed = SDL_GetTicks() - started;
++        if (elapsed < 1000 / 15)
++            SDL_Delay(1000 / 15 - elapsed);
++    }
++    return false;
+ }
+ 
+ void halt()
+@@ -384,16 +419,28 @@
+   SDL_Quit();
+ }
+ 
+-extern "C" int main()
+-{
+-    // Initialize the program
+-    init();
+-
+-    // Run the main loop
+-    run();
+-
+-    // Clean up and exit
+-    halt();
+-
+-    return EXIT_SUCCESS;
+-}
+\ No newline at end of file
++extern "C" int main(int argc, char** argv)
++{
++    if (argc != 2)
++    {
++        cerr << "Usage: minife <selection-output-file>" << endl;
++        return 2;
++    }
++    ofstream clear_selection(argv[1], ios::binary | ios::trunc);
++    if (!clear_selection)
++        return 2;
++    clear_selection.close();
++    try
++    {
++        init();
++        bool selected = run(argv[1]);
++        halt();
++        return selected ? 0 : 1;
++    }
++    catch (const gcn::Exception& error)
++    {
++        cerr << error.getMessage() << endl;
++        halt();
++        return 2;
++    }
++}
