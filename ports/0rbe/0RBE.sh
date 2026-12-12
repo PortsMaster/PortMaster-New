@@ -29,7 +29,7 @@ export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 
 $ESUDO chmod +x "$GAMEDIR/$BINARY"
 
-$GPTOKEYB2 "$BINARY" -c "./0rbe.ini" &
+$GPTOKEYB2 "$BINARY" &
 pm_platform_helper "$GAMEDIR/$BINARY"
 ORBE_SAVE_DIR="$GAMEDIR/conf" ./$BINARY
 
