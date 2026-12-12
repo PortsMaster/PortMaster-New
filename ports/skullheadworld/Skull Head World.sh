@@ -116,8 +116,7 @@ export UA_HITCH_EVERY=500
 # pmu test sets them for one run; docs/runtime.md, UA_PIC)
 unset UA_PIC ${!UA_PIC_*} ${!UA_LOCKSTEP*} ${!UA_FRAME_HASH*} ${!UA_INPUT_MONKEY*}
 # ua_host's speedups that leave the picture and the play as they are (docs/runtime.md; port.env or
-# the environment wins, an empty value turns one off)
-[ -n "${UA_JIT_WARM+x}" ] || export UA_JIT_WARM=1   # play records what it compiles (data/jitwarm.txt) and later boots pre-compile it
+# the environment wins, an empty value turns one off). No UA_JIT_WARM: this game is IL2CPP (no Mono).
 [ -n "${UA_GL_PROGCACHE+x}" ] || export UA_GL_PROGCACHE=1
 [ -n "${UA_GL_ARENA+x}" ] || export UA_GL_ARENA=1
 [ -n "${UA_GLES_POOL+x}" ] || export UA_GLES_POOL=1
@@ -129,9 +128,6 @@ if [ "${ANALOG_STICKS:-2}" = 0 ]; then
 fi
 chmod +x "$GAMEDIR/$UA_HOST"
 [ -f "$GAMEDIR/pmhwdec/pmhwdec-cedard" ] && chmod +x "$GAMEDIR/pmhwdec/pmhwdec-cedard"   # libpmhwdec's Allwinner decoder, where the port ships it
-
-# the pack-in warm list, copied in once (later plays append to the player's own copy)
-[ -f "$GAMEDIR/data/jitwarm.txt" ] || [ ! -f "$GAMEDIR/jitwarm.seed" ] || { mkdir -p "$GAMEDIR/data"; cp "$GAMEDIR/jitwarm.seed" "$GAMEDIR/data/jitwarm.txt"; }
 
 $GPTOKEYB2 "$UA_HOST" > /dev/null 2>&1 &   # quit hotkey only (the kill switch); no mapping
 pm_platform_helper "$GAMEDIR/$UA_HOST"

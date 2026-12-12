@@ -5,8 +5,9 @@ Thanks to [herb](https://github.com/negspect) for making Skull Head World, a gam
 This port does not include the game: you need the Android build of skullheadworld (Unity 2022.3.8f1): its APK with its .obb files if it has any, or the .xapk, .apks or .aab it came as. Copy it into
 `ports/skullheadworld/gamedata/`, then start Skull Head World from the Ports menu. The first launch installs
 the game's own Android build from your copy (a few minutes, once); nothing is downloaded and
-nothing of the game is converted. As you play, the game remembers what it had to compile on your
-handheld (code and shaders), so the hitches of the first play are gone from the second onward.
+nothing of the game is converted. As you play, the game caches the shader programs it compiles on
+your handheld, so the hitches of the first play are gone from the second onward.
+
 It needs a 64-bit (aarch64) handheld with OpenGL ES 3.
 
 The game runs on the Unity player inside its own APK, through
