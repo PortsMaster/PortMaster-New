@@ -1,0 +1,718 @@
+diff --git a/runtime/android/aaudio.c b/runtime/android/aaudio.c
+new file mode 100644
+index 0000000..44523c8
+--- /dev/null
++++ b/runtime/android/aaudio.c
+@@ -0,0 +1,483 @@
++// libaaudio.so on SDL2 audio: stream builder and output data-callback streams for FMOD.
++#define _GNU_SOURCE
++#include "shim_internal.h"
++
++#include <SDL2/SDL.h>
++#include <pthread.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++
++typedef int32_t aaudio_result_t;
++typedef int32_t aaudio_stream_state_t;
++typedef int32_t aaudio_format_t;
++typedef int32_t aaudio_direction_t;
++typedef int32_t aaudio_data_callback_result_t;
++typedef int32_t aaudio_sharing_mode_t;
++typedef int32_t aaudio_performance_mode_t;
++typedef int32_t aaudio_session_id_t;
++
++enum {
++    AAUDIO_OK = 0,
++    AAUDIO_ERROR_ILLEGAL_ARGUMENT = -898,
++    AAUDIO_ERROR_INTERNAL = -896,
++    AAUDIO_ERROR_UNIMPLEMENTED = -890,
++};
++
++enum {
++    AAUDIO_STREAM_STATE_OPEN = 2,
++    AAUDIO_STREAM_STATE_STARTED = 4,
++    AAUDIO_STREAM_STATE_PAUSED = 6,
++    AAUDIO_STREAM_STATE_STOPPED = 10,
++    AAUDIO_STREAM_STATE_CLOSED = 12,
++};
++
++enum {
++    AAUDIO_FORMAT_UNSPECIFIED = 0,
++    AAUDIO_FORMAT_PCM_I16 = 1,
++    AAUDIO_FORMAT_PCM_FLOAT = 2,
++    AAUDIO_FORMAT_PCM_I32 = 4,
++};
++
++enum {
++    AAUDIO_DIRECTION_OUTPUT = 0,
++    AAUDIO_DIRECTION_INPUT = 1,
++};
++
++enum {
++    AAUDIO_CALLBACK_RESULT_CONTINUE = 0,
++    AAUDIO_CALLBACK_RESULT_STOP = 1,
++};
++
++typedef struct AAudioStreamStruct AAudioStream;
++typedef struct AAudioStreamBuilderStruct AAudioStreamBuilder;
++
++typedef aaudio_data_callback_result_t (*AAudioStream_dataCallback)(
++    AAudioStream *stream, void *userData, void *audioData, int32_t numFrames);
++typedef void (*AAudioStream_errorCallback)(
++    AAudioStream *stream, void *userData, aaudio_result_t error);
++
++struct AAudioStreamBuilderStruct {
++    int32_t deviceId;
++    int32_t sampleRate;
++    int32_t channelCount;
++    aaudio_format_t format;
++    aaudio_sharing_mode_t sharingMode;
++    aaudio_direction_t direction;
++    int32_t bufferCapacityInFrames;
++    aaudio_performance_mode_t performanceMode;
++    int32_t framesPerDataCallback;
++    aaudio_session_id_t sessionId;
++    uint32_t channelMask;
++    int32_t contentType;
++    int32_t usage;
++    int32_t spatializationBehavior;
++    int isContentSpatialized;
++    AAudioStream_dataCallback dataCallback;
++    void *dataUserData;
++    AAudioStream_errorCallback errorCallback;
++    void *errorUserData;
++};
++
++struct AAudioStreamStruct {
++    SDL_AudioDeviceID dev;
++    int no_output;
++    int32_t deviceId;
++    int32_t sampleRate;
++    int32_t channelCount;
++    aaudio_format_t format;
++    aaudio_session_id_t sessionId;
++    aaudio_performance_mode_t performanceMode;
++    uint32_t channelMask;
++    int32_t spatializationBehavior;
++    int isContentSpatialized;
++    int32_t framesPerBurst;
++    int32_t framesPerDataCallback;
++    int32_t bufferSizeInFrames;
++    int32_t bufferCapacityInFrames;
++    int32_t bytesPerFrame;
++    volatile aaudio_stream_state_t state;
++    AAudioStream_dataCallback dataCallback;
++    void *dataUserData;
++    AAudioStream_errorCallback errorCallback;
++    void *errorUserData;
++};
++
++static pthread_mutex_t g_aaudio_lock = PTHREAD_MUTEX_INITIALIZER;
++static int g_aaudio_sdl_init = 0;
++
++static int aaudio_ensure_sdl(void)
++{
++    pthread_mutex_lock(&g_aaudio_lock);
++    if (!g_aaudio_sdl_init) {
++        if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
++            g_aaudio_sdl_init = 1;
++            SHIM_TRACE("AAudio: SDL audio driver %s", SDL_GetCurrentAudioDriver());
++        } else {
++            SHIM_WARN("AAudio: SDL_InitSubSystem(AUDIO) failed: %s", SDL_GetError());
++        }
++    }
++    int ok = g_aaudio_sdl_init;
++    pthread_mutex_unlock(&g_aaudio_lock);
++    return ok;
++}
++
++static void aaudio_sdl_cb(void *userdata, Uint8 *buf, int len)
++{
++    AAudioStream *s = (AAudioStream *)userdata;
++    if (!s || s->bytesPerFrame <= 0) {
++        memset(buf, 0, (size_t)len);
++        return;
++    }
++    int32_t frames = len / s->bytesPerFrame;
++    if (s->state == AAUDIO_STREAM_STATE_STARTED && s->dataCallback) {
++        aaudio_data_callback_result_t r = s->dataCallback(s, s->dataUserData, buf, frames);
++        if (r == AAUDIO_CALLBACK_RESULT_STOP) {
++            s->state = AAUDIO_STREAM_STATE_STOPPED;
++        }
++    } else {
++        memset(buf, 0, (size_t)len);
++    }
++}
++
++aaudio_result_t AAudio_createStreamBuilder(AAudioStreamBuilder **builder)
++{
++    if (!builder) return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++    AAudioStreamBuilder *b = calloc(1, sizeof(*b));
++    if (!b) return AAUDIO_ERROR_INTERNAL;
++    b->sampleRate = 48000;
++    b->channelCount = 2;
++    b->format = AAUDIO_FORMAT_PCM_I16;
++    b->direction = AAUDIO_DIRECTION_OUTPUT;
++    b->sessionId = 1;
++    *builder = b;
++    SHIM_TRACE("AAudio: createStreamBuilder -> %p", (void *)b);
++    return AAUDIO_OK;
++}
++
++aaudio_result_t AAudioStreamBuilder_delete(AAudioStreamBuilder *builder)
++{
++    free(builder);
++    return AAUDIO_OK;
++}
++
++void AAudioStreamBuilder_setDeviceId(AAudioStreamBuilder *b, int32_t deviceId)
++{
++    if (b) b->deviceId = deviceId;
++}
++
++void AAudioStreamBuilder_setSampleRate(AAudioStreamBuilder *b, int32_t sampleRate)
++{
++    if (b && sampleRate > 0) b->sampleRate = sampleRate;
++}
++
++void AAudioStreamBuilder_setChannelCount(AAudioStreamBuilder *b, int32_t channelCount)
++{
++    if (b && channelCount > 0) b->channelCount = channelCount;
++}
++
++void AAudioStreamBuilder_setSamplesPerFrame(AAudioStreamBuilder *b, int32_t samplesPerFrame)
++{
++    if (b && samplesPerFrame > 0) b->channelCount = samplesPerFrame;
++}
++
++void AAudioStreamBuilder_setChannelMask(AAudioStreamBuilder *b, uint32_t channelMask)
++{
++    if (b) b->channelMask = channelMask;
++}
++
++void AAudioStreamBuilder_setContentType(AAudioStreamBuilder *b, int32_t contentType)
++{
++    if (b) b->contentType = contentType;
++}
++
++void AAudioStreamBuilder_setUsage(AAudioStreamBuilder *b, int32_t usage)
++{
++    if (b) b->usage = usage;
++}
++
++void AAudioStreamBuilder_setSpatializationBehavior(AAudioStreamBuilder *b, int32_t behavior)
++{
++    if (b) b->spatializationBehavior = behavior;
++}
++
++void AAudioStreamBuilder_setIsContentSpatialized(AAudioStreamBuilder *b, int isSpatialized)
++{
++    if (b) b->isContentSpatialized = isSpatialized;
++}
++
++void AAudioStreamBuilder_setFormat(AAudioStreamBuilder *b, aaudio_format_t format)
++{
++    if (b && format != AAUDIO_FORMAT_UNSPECIFIED) b->format = format;
++}
++
++void AAudioStreamBuilder_setSharingMode(AAudioStreamBuilder *b, aaudio_sharing_mode_t sharingMode)
++{
++    if (b) b->sharingMode = sharingMode;
++}
++
++void AAudioStreamBuilder_setDirection(AAudioStreamBuilder *b, aaudio_direction_t direction)
++{
++    if (b) b->direction = direction;
++}
++
++void AAudioStreamBuilder_setBufferCapacityInFrames(AAudioStreamBuilder *b, int32_t numFrames)
++{
++    if (b && numFrames > 0) b->bufferCapacityInFrames = numFrames;
++}
++
++void AAudioStreamBuilder_setPerformanceMode(AAudioStreamBuilder *b, aaudio_performance_mode_t mode)
++{
++    if (b) b->performanceMode = mode;
++}
++
++void AAudioStreamBuilder_setFramesPerDataCallback(AAudioStreamBuilder *b, int32_t numFrames)
++{
++    if (b && numFrames > 0) b->framesPerDataCallback = numFrames;
++}
++
++void AAudioStreamBuilder_setSessionId(AAudioStreamBuilder *b, aaudio_session_id_t sessionId)
++{
++    if (b) b->sessionId = sessionId;
++}
++
++void AAudioStreamBuilder_setDataCallback(AAudioStreamBuilder *b, AAudioStream_dataCallback cb, void *userData)
++{
++    if (b) {
++        b->dataCallback = cb;
++        b->dataUserData = userData;
++    }
++}
++
++void AAudioStreamBuilder_setErrorCallback(AAudioStreamBuilder *b, AAudioStream_errorCallback cb, void *userData)
++{
++    if (b) {
++        b->errorCallback = cb;
++        b->errorUserData = userData;
++    }
++}
++
++aaudio_result_t AAudioStreamBuilder_openStream(AAudioStreamBuilder *b, AAudioStream **streamOut)
++{
++    if (!b || !streamOut) return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++    if (b->direction == AAUDIO_DIRECTION_INPUT) {
++        SHIM_TRACE("AAudio: openStream(INPUT) -> unimplemented");
++        return AAUDIO_ERROR_UNIMPLEMENTED;
++    }
++
++    SDL_AudioFormat sdl_fmt = AUDIO_S16SYS;
++    int sample_bytes = 2;
++    if (b->format == AAUDIO_FORMAT_PCM_FLOAT) {
++        sdl_fmt = AUDIO_F32SYS;
++        sample_bytes = 4;
++    } else if (b->format == AAUDIO_FORMAT_PCM_I32) {
++        sdl_fmt = AUDIO_S32SYS;
++        sample_bytes = 4;
++    }
++
++    AAudioStream *s = calloc(1, sizeof(*s));
++    if (!s) return AAUDIO_ERROR_INTERNAL;
++
++    s->deviceId = b->deviceId ? b->deviceId : 1;
++    s->sampleRate = b->sampleRate > 0 ? b->sampleRate : 48000;
++    s->channelCount = b->channelCount > 0 ? b->channelCount : 2;
++    s->format = b->format;
++    s->sessionId = b->sessionId;
++    s->performanceMode = b->performanceMode;
++    s->channelMask = b->channelMask;
++    s->spatializationBehavior = b->spatializationBehavior;
++    s->isContentSpatialized = b->isContentSpatialized;
++    s->bytesPerFrame = sample_bytes * s->channelCount;
++    s->framesPerBurst = b->framesPerDataCallback > 0 ? b->framesPerDataCallback : 512;
++    s->framesPerDataCallback = s->framesPerBurst;
++    s->bufferSizeInFrames = s->framesPerBurst * 2;
++    s->bufferCapacityInFrames = b->bufferCapacityInFrames > s->bufferSizeInFrames
++                                    ? b->bufferCapacityInFrames
++                                    : s->bufferSizeInFrames * 2;
++    s->dataCallback = b->dataCallback;
++    s->dataUserData = b->dataUserData;
++    s->errorCallback = b->errorCallback;
++    s->errorUserData = b->errorUserData;
++    s->state = AAUDIO_STREAM_STATE_OPEN;
++
++    const char *out_mode = getenv("ANDROID_SLES_OUTPUT");
++    if (out_mode && !strcmp(out_mode, "none")) {
++        s->no_output = 1;
++        *streamOut = s;
++        SHIM_TRACE("AAudio: openStream(%d Hz, %d ch, fmt %d) -> no output",
++                   s->sampleRate, s->channelCount, s->format);
++        return AAUDIO_OK;
++    }
++
++    if (!aaudio_ensure_sdl()) {
++        free(s);
++        return AAUDIO_ERROR_INTERNAL;
++    }
++
++    SDL_AudioSpec want = {0}, have = {0};
++    want.freq = s->sampleRate;
++    want.format = sdl_fmt;
++    want.channels = (Uint8)s->channelCount;
++    want.samples = (Uint16)(s->framesPerBurst > 0 ? s->framesPerBurst : 512);
++    want.callback = aaudio_sdl_cb;
++    want.userdata = s;
++
++    s->dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
++    if (s->dev == 0) {
++        SHIM_WARN("AAudio: SDL_OpenAudioDevice(%d Hz, %d ch, fmt 0x%x) failed: %s",
++                  want.freq, want.channels, want.format, SDL_GetError());
++        free(s);
++        return AAUDIO_ERROR_INTERNAL;
++    }
++
++    SHIM_TRACE("AAudio: stream %p -> SDL device %u (%d Hz, %d ch, fmt 0x%x, %d frames)",
++               (void *)s, (unsigned)s->dev, have.freq, have.channels, have.format, have.samples);
++    *streamOut = s;
++    return AAUDIO_OK;
++}
++
++aaudio_result_t AAudioStream_requestStart(AAudioStream *s)
++{
++    if (!s) return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++    s->state = AAUDIO_STREAM_STATE_STARTED;
++    if (!s->no_output && s->dev) SDL_PauseAudioDevice(s->dev, 0);
++    return AAUDIO_OK;
++}
++
++aaudio_result_t AAudioStream_requestStop(AAudioStream *s)
++{
++    if (!s) return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++    s->state = AAUDIO_STREAM_STATE_STOPPED;
++    if (!s->no_output && s->dev) SDL_PauseAudioDevice(s->dev, 1);
++    return AAUDIO_OK;
++}
++
++aaudio_result_t AAudioStream_requestPause(AAudioStream *s)
++{
++    if (!s) return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++    s->state = AAUDIO_STREAM_STATE_PAUSED;
++    if (!s->no_output && s->dev) SDL_PauseAudioDevice(s->dev, 1);
++    return AAUDIO_OK;
++}
++
++aaudio_result_t AAudioStream_close(AAudioStream *s)
++{
++    if (!s) return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++    s->state = AAUDIO_STREAM_STATE_CLOSED;
++    if (!s->no_output && s->dev) SDL_CloseAudioDevice(s->dev);
++    free(s);
++    return AAUDIO_OK;
++}
++
++aaudio_result_t AAudioStream_waitForStateChange(
++    AAudioStream *s, aaudio_stream_state_t inputState,
++    aaudio_stream_state_t *nextState, int64_t timeoutNanoseconds)
++{
++    (void)inputState;
++    (void)timeoutNanoseconds;
++    if (!s) return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++    if (nextState) *nextState = s->state;
++    return AAUDIO_OK;
++}
++
++int32_t AAudioStream_setBufferSizeInFrames(AAudioStream *s, int32_t numFrames)
++{
++    if (!s) return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++    if (numFrames > 0) {
++        if (numFrames > s->bufferCapacityInFrames) numFrames = s->bufferCapacityInFrames;
++        s->bufferSizeInFrames = numFrames;
++    }
++    return s->bufferSizeInFrames;
++}
++
++int32_t AAudioStream_getBufferSizeInFrames(AAudioStream *s)
++{
++    return s ? s->bufferSizeInFrames : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++}
++
++int32_t AAudioStream_getBufferCapacityInFrames(AAudioStream *s)
++{
++    return s ? s->bufferCapacityInFrames : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++}
++
++int32_t AAudioStream_getFramesPerBurst(AAudioStream *s)
++{
++    return s ? s->framesPerBurst : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++}
++
++int32_t AAudioStream_getXRunCount(AAudioStream *s)
++{
++    return s ? 0 : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++}
++
++int32_t AAudioStream_getDeviceId(AAudioStream *s)
++{
++    return s ? s->deviceId : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++}
++
++aaudio_session_id_t AAudioStream_getSessionId(AAudioStream *s)
++{
++    return s ? s->sessionId : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++}
++
++int AAudioStream_isMMapUsed(AAudioStream *s)
++{
++    (void)s;
++    return 0;
++}
++
++int32_t AAudioStream_getChannelCount(AAudioStream *s)
++{
++    return s ? s->channelCount : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++}
++
++int32_t AAudioStream_getSamplesPerFrame(AAudioStream *s)
++{
++    return s ? s->channelCount : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++}
++
++uint32_t AAudioStream_getChannelMask(AAudioStream *s)
++{
++    return s ? s->channelMask : 0;
++}
++
++aaudio_format_t AAudioStream_getFormat(AAudioStream *s)
++{
++    return s ? s->format : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++}
++
++int32_t AAudioStream_getFramesPerDataCallback(AAudioStream *s)
++{
++    return s ? s->framesPerDataCallback : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++}
++
++aaudio_performance_mode_t AAudioStream_getPerformanceMode(AAudioStream *s)
++{
++    return s ? s->performanceMode : 0;
++}
++
++int32_t AAudioStream_getSpatializationBehavior(AAudioStream *s)
++{
++    return s ? s->spatializationBehavior : 0;
++}
++
++int AAudioStream_isContentSpatialized(AAudioStream *s)
++{
++    return s ? s->isContentSpatialized : 0;
++}
++
++aaudio_stream_state_t AAudioStream_getState(AAudioStream *s)
++{
++    return s ? s->state : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
++}
++
++const char *AAudio_convertResultToText(aaudio_result_t returnCode)
++{
++    switch (returnCode) {
++        case AAUDIO_OK: return "AAUDIO_OK";
++        case AAUDIO_ERROR_ILLEGAL_ARGUMENT: return "AAUDIO_ERROR_ILLEGAL_ARGUMENT";
++        case AAUDIO_ERROR_INTERNAL: return "AAUDIO_ERROR_INTERNAL";
++        case AAUDIO_ERROR_UNIMPLEMENTED: return "AAUDIO_ERROR_UNIMPLEMENTED";
++        default: return "AAUDIO_ERROR";
++    }
++}
+diff --git a/runtime/android/android_shims.h b/runtime/android/android_shims.h
+index 7929d8e..22fff4b 100644
+--- a/runtime/android/android_shims.h
++++ b/runtime/android/android_shims.h
+@@ -37,6 +37,7 @@ extern so_shim android_shims[];       // everything below (liblog + libandroid +
+ extern so_shim android_log_shims[];   // liblog.so only
+ extern so_shim android_ndk_shims[];   // libandroid.so only
+ extern so_shim android_sles_shims[];  // libOpenSLES.so only (SL_IID_* entries point at the variables)
++extern so_shim android_aaudio_shims[]; // libaaudio.so only
+ extern so_shim android_mediandk_shims[]; // libmediandk.so only (AMEDIAFORMAT_KEY_* entries: the variables)
+ 
+ // Another sound mixed into the game's own audio output (ua_host's Wwise player, runtime/host/wwplay.c):
+diff --git a/runtime/android/build.sh b/runtime/android/build.sh
+index c2f87cf..f6353df 100755
+--- a/runtime/android/build.sh
++++ b/runtime/android/build.sh
+@@ -16,7 +16,7 @@ docker run --rm $PLAT -v "$PWD/..":/r -w /r/android -e O=$O $IMG bash -c '
+   set -e
+   CC=gcc
+   CFLAGS="-O2 -g -fPIC -ffunction-sections -std=gnu11 -Wall -Wextra -Wno-unused-parameter -D_FILE_OFFSET_BITS=64"
+-  for f in log_shim native_window asset_manager looper_input_sensor choreographer ndk_newer opensles media_ndk egl_glue shim_tables; do
++  for f in log_shim native_window asset_manager looper_input_sensor choreographer ndk_newer opensles aaudio media_ndk egl_glue shim_tables; do
+     $CC $CFLAGS -c $f.c -o $O/obj/$f.o
+   done
+   rm -f $O/libandroidshims.a
+diff --git a/runtime/android/shim_tables.c b/runtime/android/shim_tables.c
+index d25795a..0cc92ba 100644
+--- a/runtime/android/shim_tables.c
++++ b/runtime/android/shim_tables.c
+@@ -116,6 +116,30 @@ static const struct { const char *prefix; int api; } NDK_API_LEVELS[] = {
+ 
+ #define SLES_FUNCS(X) X(slCreateEngine) X(slQueryNumSupportedEngineInterfaces) X(slQuerySupportedEngineInterfaces)
+ 
++#define AAUDIO_FUNCS(X) \
++    X(AAudio_createStreamBuilder) X(AAudio_convertResultToText) \
++    X(AAudioStreamBuilder_delete) X(AAudioStreamBuilder_openStream) \
++    X(AAudioStreamBuilder_setBufferCapacityInFrames) X(AAudioStreamBuilder_setChannelCount) \
++    X(AAudioStreamBuilder_setChannelMask) X(AAudioStreamBuilder_setContentType) \
++    X(AAudioStreamBuilder_setDataCallback) X(AAudioStreamBuilder_setDeviceId) \
++    X(AAudioStreamBuilder_setDirection) X(AAudioStreamBuilder_setErrorCallback) \
++    X(AAudioStreamBuilder_setFormat) X(AAudioStreamBuilder_setFramesPerDataCallback) \
++    X(AAudioStreamBuilder_setIsContentSpatialized) X(AAudioStreamBuilder_setPerformanceMode) \
++    X(AAudioStreamBuilder_setSampleRate) X(AAudioStreamBuilder_setSamplesPerFrame) \
++    X(AAudioStreamBuilder_setSessionId) X(AAudioStreamBuilder_setSharingMode) \
++    X(AAudioStreamBuilder_setSpatializationBehavior) X(AAudioStreamBuilder_setUsage) \
++    X(AAudioStream_close) X(AAudioStream_getBufferCapacityInFrames) \
++    X(AAudioStream_getBufferSizeInFrames) X(AAudioStream_getChannelCount) \
++    X(AAudioStream_getChannelMask) X(AAudioStream_getDeviceId) \
++    X(AAudioStream_getFormat) X(AAudioStream_getFramesPerBurst) \
++    X(AAudioStream_getFramesPerDataCallback) X(AAudioStream_getPerformanceMode) \
++    X(AAudioStream_getSamplesPerFrame) X(AAudioStream_getSessionId) \
++    X(AAudioStream_getSpatializationBehavior) X(AAudioStream_getState) \
++    X(AAudioStream_getXRunCount) X(AAudioStream_isContentSpatialized) \
++    X(AAudioStream_isMMapUsed) X(AAudioStream_requestPause) \
++    X(AAudioStream_requestStart) X(AAudioStream_requestStop) \
++    X(AAudioStream_setBufferSizeInFrames) X(AAudioStream_waitForStateChange)
++
+ #define SLES_IIDS(X) \
+     X(SL_IID_NULL) X(SL_IID_OBJECT) X(SL_IID_ENGINE) X(SL_IID_ENGINECAPABILITIES) X(SL_IID_OUTPUTMIX) \
+     X(SL_IID_PLAY) X(SL_IID_RECORD) X(SL_IID_VOLUME) X(SL_IID_BUFFERQUEUE) X(SL_IID_ANDROIDSIMPLEBUFFERQUEUE) \
+@@ -165,6 +189,7 @@ LOG_FUNCS(DECL_FN)
+ NDK_FUNCS(DECL_FN)
+ SLES_FUNCS(DECL_FN)
+ SLES_IIDS(DECL_VAR)
++AAUDIO_FUNCS(DECL_FN)
+ MEDIANDK_FUNCS(DECL_FN)
+ MEDIANDK_KEYS(DECL_VAR)
+ 
+@@ -175,10 +200,11 @@ MEDIANDK_KEYS(DECL_VAR)
+ so_shim android_log_shims[] = { LOG_FUNCS(ENT_FN) { NULL, NULL } };
+ so_shim android_ndk_shims[] = { NDK_FUNCS(ENT_FN) { NULL, NULL } };
+ so_shim android_sles_shims[] = { SLES_FUNCS(ENT_FN) SLES_IIDS(ENT_VAR) { NULL, NULL } };
++so_shim android_aaudio_shims[] = { AAUDIO_FUNCS(ENT_FN) { NULL, NULL } };
+ so_shim android_mediandk_shims[] = { MEDIANDK_FUNCS(ENT_FN) MEDIANDK_KEYS(ENT_VAR) { NULL, NULL } };
+ so_shim android_shims[] = {
+     LOG_FUNCS(ENT_FN) NDK_FUNCS(ENT_FN) SLES_FUNCS(ENT_FN) SLES_IIDS(ENT_VAR)
+-    MEDIANDK_FUNCS(ENT_FN) MEDIANDK_KEYS(ENT_VAR) { NULL, NULL }
++    AAUDIO_FUNCS(ENT_FN) MEDIANDK_FUNCS(ENT_FN) MEDIANDK_KEYS(ENT_VAR) { NULL, NULL }
+ };
+ 
+ // the API level a libandroid function appeared in (the first matching entry: exact names and
+@@ -233,6 +259,7 @@ const so_shim *android_shims_for_library(const char *path)
+     if (!strcmp(base, "liblog.so")) return android_log_shims;
+     if (!strcmp(base, "libandroid.so")) return android_ndk_shims;
+     if (!strcmp(base, "libOpenSLES.so")) return android_sles_shims;
++    if (!strcmp(base, "libaaudio.so")) return android_aaudio_shims;
+     if (!strcmp(base, "libmediandk.so")) return android_mediandk_shims;
+     return NULL;
+ }
+diff --git a/runtime/host/framerate.c b/runtime/host/framerate.c
+index 5c08e1b..208e9a3 100644
+--- a/runtime/host/framerate.c
++++ b/runtime/host/framerate.c
+@@ -38,6 +38,8 @@
+ typedef void (*add_icall_fn)(const char *name, const void *fn);
+ typedef void (*set_int_fn)(int);
+ typedef int (*get_int_fn)(void);
++typedef void (*set_float_fn)(float);
++typedef float (*get_float_fn)(void);
+ 
+ enum { M_ANDROID, M_DESKTOP, M_FIXED };
+ static int g_mode, g_fixed, g_hz = 60;
+@@ -45,8 +47,11 @@ static const char *g_mode_name = "android";
+ static add_icall_fn r_mono_add, r_il2cpp_add;
+ static set_int_fn r_set_target;
+ static get_int_fn r_get_target, r_get_vsync;
++static set_float_fn r_set_max_dt;
++static get_float_fn r_get_dt, r_get_smooth_dt;
+ static int g_game = -1, g_game_known;   // what the game set (Unity's default -1 until read)
+ static int g_applied = -2;              // what Unity was given (-2: nothing yet)
++static float g_max_dt, g_max_dt_applied = -1.0f;
+ static int g_logged;
+ static int g_video_rate = 1;            // UA_VIDEO_RATE: the display's rate while a video shows
+ 
+@@ -71,6 +76,11 @@ void framerate_init(const char *default_mode, float refresh_hz)
+     if (m && !strcmp(m, "desktop")) { g_mode = M_DESKTOP; g_mode_name = "desktop"; }
+     else if (m && atoi(m) > 0) { g_mode = M_FIXED; g_fixed = atoi(m); g_mode_name = m; }
+     else { g_mode = M_ANDROID; g_mode_name = "android"; }
++    const char *mdt = getenv("UA_MAX_DT");
++    if (mdt && atof(mdt) > 0.0) {
++        g_max_dt = (float)atof(mdt);
++        fprintf(stderr, "[host] max deltaTime: %.3f s (UA_MAX_DT)\n", g_max_dt);
++    }
+     if (g_mode != M_ANDROID) fprintf(stderr, "[host] frame rate: %s (display %d Hz)\n", g_mode_name, g_hz);
+ }
+ 
+@@ -100,6 +110,22 @@ static void apply(void)
+ 
+ static void w_set_target(int v) { g_game = v; g_game_known = 1; apply(); }
+ static int w_get_target(void) { return g_applied == -2 && r_get_target ? r_get_target() : g_game; }
++static void w_set_max_dt(float v)
++{
++    if (g_max_dt > 0.0f && (v <= 0.0f || v > g_max_dt)) v = g_max_dt;
++    g_max_dt_applied = v;
++    r_set_max_dt(v);
++}
++static float w_get_dt(void)
++{
++    float d = r_get_dt();
++    return g_max_dt > 0.0f && d > g_max_dt ? g_max_dt : d;
++}
++static float w_get_smooth_dt(void)
++{
++    float d = r_get_smooth_dt();
++    return g_max_dt > 0.0f && d > g_max_dt ? g_max_dt : d;
++}
+ 
+ static int name_is(const char *name, const char *want)
+ {
+@@ -110,9 +136,16 @@ static int name_is(const char *name, const char *want)
+ static const void *wrap(const char *name, const void *fn)
+ {
+     if (!name || !fn) return fn;
+-    if (name_is(name, "UnityEngine.Application::set_targetFrameRate")) { r_set_target = (set_int_fn)fn; return (const void *)w_set_target; }
+-    if (name_is(name, "UnityEngine.Application::get_targetFrameRate")) { r_get_target = (get_int_fn)fn; return (const void *)w_get_target; }
+-    if (name_is(name, "UnityEngine.QualitySettings::get_vSyncCount")) r_get_vsync = (get_int_fn)fn;
++    if (g_mode != M_ANDROID) {
++        if (name_is(name, "UnityEngine.Application::set_targetFrameRate")) { r_set_target = (set_int_fn)fn; return (const void *)w_set_target; }
++        if (name_is(name, "UnityEngine.Application::get_targetFrameRate")) { r_get_target = (get_int_fn)fn; return (const void *)w_get_target; }
++        if (name_is(name, "UnityEngine.QualitySettings::get_vSyncCount")) r_get_vsync = (get_int_fn)fn;
++    }
++    if (g_max_dt > 0.0f) {
++        if (name_is(name, "UnityEngine.Time::set_maximumDeltaTime")) { r_set_max_dt = (set_float_fn)fn; return (const void *)w_set_max_dt; }
++        if (name_is(name, "UnityEngine.Time::get_deltaTime")) { r_get_dt = (get_float_fn)fn; return (const void *)w_get_dt; }
++        if (name_is(name, "UnityEngine.Time::get_smoothDeltaTime")) { r_get_smooth_dt = (get_float_fn)fn; return (const void *)w_get_smooth_dt; }
++    }
+     return fn;
+ }
+ 
+@@ -121,7 +154,7 @@ static void w_il2cpp_add(const char *name, const void *fn) { r_il2cpp_add(name,
+ 
+ void *framerate_dlsym_hook(const char *symbol, void *found)
+ {
+-    if (g_mode == M_ANDROID || !found) return found;
++    if ((g_mode == M_ANDROID && g_max_dt <= 0.0f) || !found) return found;
+     if (!strcmp(symbol, "mono_add_internal_call") && found != (void *)w_mono_add)
+     { r_mono_add = (add_icall_fn)found; return (void *)w_mono_add; }
+     if (!strcmp(symbol, "il2cpp_add_internal_call") && found != (void *)w_il2cpp_add)
+@@ -133,6 +166,10 @@ void framerate_frame(void *user)
+ {
+     (void)user;
+     if (g_mode != M_ANDROID) apply();
++    if (g_max_dt > 0.0f && r_set_max_dt && g_max_dt_applied != g_max_dt) {
++        r_set_max_dt(g_max_dt);
++        g_max_dt_applied = g_max_dt;
++    }
+ }
+ 
+ // The rate Unity is given now (0: none, Unity's Android pacing): fbdev.c's UA_FB_PACE paces the flips at it
+diff --git a/runtime/host/ua_host.c b/runtime/host/ua_host.c
+index 4c4f269..0175b66 100644
+--- a/runtime/host/ua_host.c
++++ b/runtime/host/ua_host.c
+@@ -683,6 +683,7 @@ int main(int argc, char **argv)
+     so_register_fake_lib("liblog.so", android_log_shims);
+     so_register_fake_lib("libandroid.so", android_ndk_shims);
+     so_register_fake_lib("libOpenSLES.so", android_sles_shims);
++    so_register_fake_lib("libaaudio.so", android_aaudio_shims);
+     // libmediandk: 2017.4-2021.3 players dlopen it and decode video through Java when that fails
+     // (../jni/up_media.c); 2022.3 links it (the shims in ../android/media_ndk.c)
+     so_map_library("libmediandk.so", NULL);
+diff --git a/runtime/jni/up_android.c b/runtime/jni/up_android.c
+index 248ecbd..b269d75 100644
+--- a/runtime/jni/up_android.c
++++ b/runtime/jni/up_android.c
+@@ -1401,6 +1401,11 @@ static void constants(void)
+     fj_static_string(B, "BRAND", UPC.brand);
+     fj_static_string(B, "PRODUCT", UPC.product);
+     fj_static_string(B, "HARDWARE", UPC.hardware);
++    const char *soc_model = getenv("UA_SOC_MODEL");
++    const char *soc_manufacturer = getenv("UA_SOC_MANUFACTURER");
++    fj_static_string(B, "SOC_MODEL", soc_model && *soc_model ? soc_model : "unknown");
++    fj_static_string(B, "SOC_MANUFACTURER",
++                     soc_manufacturer && *soc_manufacturer ? soc_manufacturer : "unknown");
+     fj_static_string(B, "FINGERPRINT", UPC.fingerprint);
+     fj_static_string(B, "BOARD", UPC.device);
+     fj_static_string(B, "TAGS", "release-keys");
+diff --git a/runtime/loader/hybris_compat.c b/runtime/loader/hybris_compat.c
+index 77eda3c..f1dcc3c 100644
+--- a/runtime/loader/hybris_compat.c
++++ b/runtime/loader/hybris_compat.c
+@@ -1385,6 +1385,7 @@ static int bionic_attr_setstacksize(pthread_attr_t *attr, size_t size)
+ }
+ 
+ static const so_shim ours[] = {
++    { "__gnu_strerror_r", (void *)strerror_r },
+     { "dlopen", (void *)so_dlopen }, { "dlsym", (void *)so_dlsym }, { "dlclose", (void *)so_dlclose },
+     { "dlerror", (void *)so_dlerror },
+     { "setjmp", (void *)bionic_setjmp }, { "_setjmp", (void *)bionic__setjmp }, { "sigsetjmp", (void *)bionic_sigsetjmp },
