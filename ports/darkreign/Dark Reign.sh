@@ -19,7 +19,7 @@ get_controls
 GAMEDIR="/$directory/ports/darkreign"
 BINARY="darkreign.${DEVICE_ARCH}"
 
-cd "$GAMEDIR" || exit 1
+cd "$GAMEDIR"
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
 # Tell users which retail GOG files to copy before launching.
@@ -33,19 +33,13 @@ cd "$GAMEDIR" || exit 1
     exit 1
 }
 
-# Ensure settings and save folders exist on first launch.
-mkdir -p "$GAMEDIR/conf" "$GAMEDIR/save" || {
-    pm_show_error "Dark Reign cannot create its settings and save folders." --title "Dark Reign" --timeout 20
-    pm_finish
-    exit 1
-}
+mkdir -p "$GAMEDIR/conf"
 
 export LD_LIBRARY_PATH="$GAMEDIR/libs.${DEVICE_ARCH}:$LD_LIBRARY_PATH"
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 
-# Linux truncates darkreign.aarch64 in /proc/<pid>/comm to 15 characters (darkreign.aarch).
 # shellcheck disable=SC2086
-$GPTOKEYB2 '^darkreign[.]aarch$' > /dev/null 2>&1 &
+$GPTOKEYB2 "darkreign" &
 # Apply PortMaster's platform setup to the game binary before launch.
 pm_platform_helper "$GAMEDIR/$BINARY"
 # Enable OmniOSK text input for the game without preloading it into the helpers.
