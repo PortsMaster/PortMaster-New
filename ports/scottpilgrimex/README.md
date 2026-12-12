@@ -38,6 +38,8 @@ The helper writes `ExportDLC.log` beside itself if it cannot find the game or ve
 ## First launch
 Keep at least 2 GB free after copying the files. First launch patches the game and converts textures and both available intro videos. Keep the device powered and awake until setup finishes. If conversion is interrupted, launch again to resume. Keep an original PC copy of the game files.
 
+At the PortMaster patch screen, choose **16:9** to keep the original proportions with illustrated bars where needed, or **Fullscreen** to stretch the picture to fill the display. The port remembers your choice. If the patch screen is unavailable, the port starts in 16:9. To change the choice later, write `letterbox` or `fullscreen` as a single line in `scottpilgrimex/savedata/display-mode.txt` and relaunch.
+
 When changing game versions, replace `gamedata` with a clean copy of the chosen PC build. Keep `scottpilgrimex/savedata` to preserve handheld saves, and copy your DLC export again when using build 24607859.
 
 ## Controls
@@ -47,10 +49,10 @@ The game uses native SDL controller input. These are the game's default SDL/Xbox
 | Key | Action |
 |--|--|
 | D-Pad / Left stick | Move / Navigate menus |
-| SDL A (bottom face button) | Jump / Confirm |
-| SDL B (right face button) | Grab or pick up / Cancel |
-| SDL X (left face button) | Fast attack |
-| SDL Y (top face button) | Strong attack |
+| A | Jump / Confirm |
+| B | Grab or pick up / Cancel |
+| X | Fast attack |
+| Y | Strong attack |
 | L1 | Call assist |
 | R1 | Sprint |
 | L2 | Drop money or a heart |
@@ -58,3 +60,7 @@ The game uses native SDL controller input. These are the game's default SDL/Xbox
 | Start | Pause |
 | Select / Back | Inventory |
 | L2 (button press) | Show player ID |
+
+## Compile
+
+From the [port source](https://github.com/ronaxdevil/scottpilgrimex-portmaster.git) checkout, run `python build.py --game-base <build-22184139-folder> --game-dlc <build-24607859-folder>`. The build needs Windows with .NET Framework, Python 3.10 or later, and Docker Desktop using Linux containers. The first build downloads its compiler and container toolchain. See `Docs/PORT_DEVELOPMENT_HISTORY.md` in the source checkout for setup and verification commands.
