@@ -20,5 +20,5 @@ Plants vs. Zombies Portable running on Linux handheld devices via PortMaster.
 | Select       | Pause game                                                                                    |
 | DPAD         | Move virtual cursor                                                                           |
 | Any joystick | Move virtual cursor                                                                           |
-| L1           | Select previous seed packet                                                                   |
-| R1           | Select next seed packet                                                                       |
+| L1/L2        | Select previous seed packet                                                                   |
+| R1/R2        | Select next seed packet                                                                       |
