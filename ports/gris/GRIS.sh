@@ -92,8 +92,6 @@ if [ ! -f "$GAMEDIR/.setup_done64" ]; then
   fi
 fi
 
-# audio: SDL's own choice (a 64-bit program reaches the system's sound server or ALSA itself)
-export UA_FPS=10                     # a line of frame statistics every 10 s in log.txt
 # the game's options: port.env, then the setup's answers
 game_options() {
   [ -f "$GAMEDIR/port.env" ] && source "$GAMEDIR/port.env"
