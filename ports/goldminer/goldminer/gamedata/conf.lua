@@ -1,3 +1,5 @@
+LANG = 'en'    -- First-run default, overridden by the player's saved choice.
+
 VIRTUAL_WIDTH = 320
 VIRTUAL_HEIGHT = 240
 

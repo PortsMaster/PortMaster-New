@@ -1,3 +1,4 @@
+local i18n = require 'lang'
 Gamestate = require 'hump.gamestate'
 Class = require 'hump.class'
 vector = require 'hump.vector'
@@ -33,6 +34,7 @@ function love.load()
     uiFont = love.graphics.newFont('fonts/Kurland.ttf', 20)
     uiFontMini = love.graphics.newFont('fonts/Kurland.ttf', 10)
     gameFont = love.graphics.newFont('fonts/visitor1.ttf', 10)
+    i18n.load(uiFont, gameFont, infoFont, LANG)
     gameFontBig = love.graphics.newFont('fonts/Kurland.ttf', 16)
 
     love.graphics.setFont(infoFont)
