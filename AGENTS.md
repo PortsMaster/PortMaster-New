@@ -17,6 +17,8 @@ Check this before writing any code. A port that breaks it is closed without revi
   - Not accepted: new or unvetted decompilations, AI-generated decomps or recomps, someone else's decomp or recomp run through an AI, and anything built from leaked source or leaked builds.
   - Some decomp and recomp teams ban AI-generated contributions; read the upstream project's contribution rules first.
 - **DRM.** No workarounds for DRM, license checks or encryption, no console keys, no DRM-bypass or Steam-emulator tooling.
+  - **Steam.** A port may run the player's Steam files when the game starts without the Steam client (test: a PC without Steam installed), or through a stub that answers as a PC without Steam does: init fails with "Steam is not running", restart-through-Steam is declined, feature calls (achievements, leaderboards, cloud) return nothing. Disclose the stub in the README and ship or link its source. If the game is also sold DRM-free (e.g. GOG), name that store first.
+  - Never: removing SteamStub or CEG (e.g. Steamless), Goldberg or any other Steam emulator, a stub that reports Steam as running, patching ownership, subscription or DLC checks, patching the game so it no longer quits without Steam, faking a logged-in user, or unlocking content.
 - **Original games** may share mechanics and genre with another game, but not its name, logo, characters, art, music, sound or interface; `Inspired by <game>` is the only allowed mention.
 - **Credit.** When building on another porter's work, keep their credit.
 
