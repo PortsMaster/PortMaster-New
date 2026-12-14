@@ -1,64 +1,72 @@
-import hashlib
+#!/usr/bin/env python3
+"""
+Adds the "<port>/port.json:v2" entries build_release.py needs to releases/manifest.json, once, before the first
+build with them (see the note in build_release.py): "<build hash>:<raw hash>" for each port whose port.json is
+still the one its last build used. A port.json changed since then is left out, so the next build sees it as
+changed and rebuilds the port if it needs to.
+
+    python3 tools/update_manifest.py   (from the repo root, with releases/manifest.json from the latest release)
+"""
+
 import json
+import sys
 
 from pathlib import Path
 
-BUILD_CRITICAL_ATTR_KEYS = {"runtime", "arch", "reqs"}
+sys.path.insert(0, str(Path(__file__).parent / 'libs'))
 
-def get_port_build_hash(port_json_data: dict) -> str:
-    if not isinstance(port_json_data, dict):
-        return ""
+from util import hash_file, port_build_hash, port_info_load
 
-    filtered = {
-        "name": port_json_data.get("name"),
-        "items": sorted(port_json_data.get("items", []) or []),
-        "items_opt": sorted(port_json_data.get("items_opt", []) or []),
-        "attr": {
-            k: port_json_data.get("attr", {}).get(k)
-            for k in BUILD_CRITICAL_ATTR_KEYS
-            if k in port_json_data.get("attr", {})
-            },
-        }
 
-    serialized = json.dumps(filtered, sort_keys=True, separators=(",", ":"))
-    return hashlib.md5(serialized.encode("utf-8")).hexdigest()
+MANIFEST_FILE = Path("releases/manifest.json")
+PORTS_DIR = Path("ports")
 
-manifest_file = Path("releases/manifest.json")
-if not manifest_file.is_file():
-    print("Error: releases/manifest.json not found!")
-    exit(1)
 
-with open(manifest_file, "r") as f:
-    manifest = json.load(f)
+def main():
+    if not MANIFEST_FILE.is_file():
+        print(f"Error: {MANIFEST_FILE} not found!")
+        return 1
 
-ports_dir = Path("ports")
-count = 0
+    with MANIFEST_FILE.open('r') as fh:
+        manifest = json.load(fh)
 
-for port_dir in sorted(ports_dir.iterdir()):
-    if not port_dir.is_dir():
-        continue
+    if "0000.version" in manifest:
+        print(f"{MANIFEST_FILE} already has its :v2 entries (0000.version {manifest['0000.version']}).")
+        return 0
 
-    port_json_file = port_dir / "port.json"
-    if not port_json_file.is_file():
-        continue
+    added = []
+    changed = []
 
-    rel_path = f"{port_dir.name}/port.json"
-    if rel_path in manifest:
-        try:
-            with open(port_json_file, "r") as f:
-                port_data = json.load(f)
+    for port_dir in sorted(PORTS_DIR.iterdir()):
+        port_json_file = port_dir / "port.json"
+        rel_path = f"{port_dir.name}/port.json"
 
-            old_hash = manifest[rel_path]
-            build_hash = get_port_build_hash(port_data)
+        if not port_json_file.is_file() or rel_path not in manifest:
+            continue
 
-            manifest[f"{rel_path}:v2"] = f"{build_hash}:{old_hash}"
-            count += 1
-        except Exception as e:
-            print(f"Error processing {rel_path}: {e}")
+        ## Only the port.json the port was last built with: its build hash goes with that raw hash.
+        if hash_file(port_json_file) != manifest[rel_path]:
+            changed.append(port_dir.name)
+            continue
 
-manifest["0000.version"] = "2.0"
+        port_info = port_info_load(port_json_file, port_dir.name)
+        if port_info is None:
+            continue
 
-with open(manifest_file, "w") as f:
-    json.dump(manifest, f, indent=2, sort_keys=True)
+        manifest[f"{rel_path}:v2"] = f"{port_build_hash(port_info)}:{manifest[rel_path]}"
+        added.append(port_dir.name)
 
-print(f"Successfully backfilled {count} port entries with :v2 build hashes.")
+    manifest["0000.version"] = "2"
+
+    with MANIFEST_FILE.open('w') as fh:
+        json.dump(manifest, fh, sort_keys=True, indent=2)
+
+    print(f"Added :v2 entries for {len(added)} ports.")
+    if changed:
+        print(f"Left out {len(changed)} with a port.json changed since the last build (the next build checks them): {', '.join(changed)}")
+
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
