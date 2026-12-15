@@ -38,7 +38,7 @@ export UA_POINTER_BUTTONS=a:left
 BINARY="alto.aarch64"
 chmod +x "$GAMEDIR/$BINARY"
 pm_platform_helper "$GAMEDIR/$BINARY"
-$GPTOKEYB2 "$BINARY" -c "./altosodyssey.ini" &
+$GPTOKEYB2 "$BINARY" &
 "$GAMEDIR/$BINARY" "$GAMEDIR/player"
 
 pm_finish

@@ -17,14 +17,20 @@ while IFS= read -r f; do
 done < <(find gamedata -maxdepth 6 -type f 2>/dev/null | sort)
 
 if (( ${#inputs[@]} == 0 )); then
-    printf '%s\n' 'Place your APK, split APKs, .apks/.xapk/.apkm bundle, or .obb files in gamedata/.' >&2
+    printf '%s\n' 'Copy your Alto Odyssey ARM64 Google Play export into gamedata/. See README.txt in that folder.' >&2
     exit 1
 fi
 
 chmod +x setup/pmu 2>/dev/null || true
-setup/pmu apk "${inputs[@]}" "$staging/player" --target arm64
+if ! setup/pmu apk "${inputs[@]}" "$staging/player" --target arm64; then
+    printf '%s\n' 'Check that your Odyssey export includes arm64-v8a libraries. Re-export from an ARM64 Android device if needed.' >&2
+    exit 1
+fi
 test -s "$staging/player/base.apk"
-test -s "$staging/player/android_package.json"
+if ! grep -Eq '^[[:space:]]*"package":[[:space:]]*"com[.]noodlecake[.]altosodyssey"[[:space:]]*,' "$staging/player/android_package.json"; then
+    printf '%s\n' "Expected Alto's Odyssey (com.noodlecake.altosodyssey) in gamedata/." >&2
+    exit 1
+fi
 test -s "$staging/player/lib/libunity.so"
 touch "$staging/player/.ready"
 rm -rf player
