@@ -1,0 +1,51 @@
+#!/bin/bash
+# First-run build: the player's own Hotline binary -> lifted code -> compiled and linked on this device.
+#   bash setup <GAMEDIR> <7ZZS>   (no .sh on purpose: only the launcher may carry .sh in the zip)
+# GAMEDIR holds hmkit.tar.xz (the build tools) and gamedata/ (the player's Linux game files, or the GOG Linux installer); the result is
+# GAMEDIR/bin/hotline. 7ZZS is PortMaster's own 7-Zip, which unpacks the kit into GAMEDIR/kit (no mount, no root).
+# On success the kit, its archive and work/ are deleted; only bin/ stays.
+# Resumable: an interrupted build continues from its last finished file.
+GAMEDIR="$1"; Z7="$2"
+KITXZ="$GAMEDIR/hmkit.tar.xz"
+KIT="$GAMEDIR/kit"
+WORK="$GAMEDIR/work"
+BIN="$GAMEDIR/bin"
+LOG="$GAMEDIR/setup_log.txt"
+
+fail() { echo "SETUP FAILED: $1" | tee -a "$LOG"; exit 1; }
+
+[ -x "$Z7" ] || fail "PortMaster's 7zzs not found ($Z7): update PortMaster."
+
+# GOG: the Linux installer itself may sit in gamedata/. It is a shell script with a zip appended: take the game
+# files out of it, then delete it (the game files are what the port keeps).
+GD="$GAMEDIR/gamedata"
+GOGSH=$(ls "$GD"/gog_hotline_miami*.sh 2>/dev/null | head -1)
+if [ ! -f "$GD/Hotline" ] && [ -n "$GOGSH" ]; then
+  echo "Unpacking the game files from $(basename "$GOGSH")..." | tee -a "$LOG"
+  T="$GAMEDIR/gogtmp"; rm -rf "$T"
+  "$Z7" x -tzip -y -o"$T" "$GOGSH" 'data/noarch/game/*' > /dev/null 2>> "$LOG" || { rm -rf "$T"; fail "could not unpack $(basename "$GOGSH") (free space?)."; }
+  S="$T/data/noarch/game"
+  mv "$S/Hotline" "$S/HotlineMiami_GL.wad" "$S"/*.ogg "$GD/" || { rm -rf "$T"; fail "the installer has no Hotline game files."; }
+  rm -rf "$T" "$GOGSH"
+fi
+[ -f "$GD/Hotline" ] || fail "no game files in gamedata/: put the GOG Linux installer or the Linux game files there."
+mkdir -p "$WORK" "$BIN"
+
+echo "Building Hotline Miami for this device (one time, resumable)..." | tee -a "$LOG"
+if [ ! -f "$KIT/.unpacked" ]; then
+  [ -f "$KITXZ" ] || fail "hmkit.tar.xz missing: install the port again."
+  echo "Unpacking the build tools..." | tee -a "$LOG"
+  rm -rf "$KIT"; mkdir -p "$KIT"
+  "$Z7" x -so "$KITXZ" 2>> "$LOG" | tar -xf - -C "$KIT"
+  [ "${PIPESTATUS[0]}${PIPESTATUS[1]}" = 00 ] || { rm -rf "$KIT"; fail "could not unpack hmkit.tar.xz (free space?)."; }
+  touch "$KIT/.unpacked"
+fi
+
+"$KIT/bin/hmlift" build "$KIT" "$GAMEDIR/gamedata/Hotline" "$WORK" "$BIN/hotline" 2>&1 | tee -a "$LOG"
+[ "${PIPESTATUS[0]}" = 0 ] || fail "build stopped (see setup_log.txt); run again to resume."
+
+cp "$KIT/lib/libhmrt.so" "$BIN/" || fail "could not copy libhmrt.so"
+sync   # the game and its library are on disk before the kit goes (a power-off here must not leave half files)
+# The kit is only needed for this build: free its space (a rebuild needs the port installed again).
+rm -rf "$WORK" "$KIT" "$KITXZ"
+echo "Build finished." | tee -a "$LOG"
