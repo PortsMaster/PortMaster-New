@@ -6,13 +6,13 @@ Source Code: [GitHub Repository](https://github.com/saitamasahil/2048plus)
 
 - **Multiple Game Modes**: Classic 2048, Plus mode with powerups like Undo, Swap, and Bomb, and Arcade modes including Time Attack, 5x5 Huge, No Mercy, and Goose.
 - **Theme Studio**: Design and save your own custom themes by picking base tones, styles, hues, and vibrancy, with a live board preview and quick randomizer.
-- **Customization & Companions**: Unlock lots of themes, board materials like wood and marble, and animated cat and dog companions that hang out while you play.
+- **Customization & Companions**: Unlock lots of themes, board skins, and animated cat and dog companions that hang out while you play.
 - **In-Game Store**: Earn coins just by playing and use them to unlock themes, board skins, and upgrades.
 - **Achievements & Stats**: Plenty of achievements to unlock and stats tracking your high scores and records.
-- **Jukebox & Wi-Fi Music Manager**: Listen to background music with an audio visualizer, or easily upload your own songs from your phone or PC over local Wi-Fi.
-- **Built for Handhelds**: Auto-saves after every move, smooth controller navigation, haptics, and fast theme switching.
+- **Jukebox & Wi-Fi Music Manager**: Listen to background music with an audio visualizer, or easily upload your own songs to add in game's background music from your phone or PC over local Wi-Fi.
+- **Quality of Life Features**: Auto-saves after every move, smooth controller navigation, haptics, and fast theme switching.
 
-*Note: There might also be a secret hidden behind a classic button sequence...*
+*Note: Perhaps a well-known secret sequence of buttons might reveal something special...?*
 
 ## Controls
 
@@ -21,7 +21,7 @@ Source Code: [GitHub Repository](https://github.com/saitamasahil/2048plus)
 | **Move Tiles** | D-Pad / Left Stick |
 | **Confirm / Select Item** | `A` |
 | **Undo Move / Back / Cancel** | `B` |
-| **Quit to Menu** | `X` |
+| **Quit to Menu (Pause / Game Over)** | `X` |
 | **Cycle Unlocked Themes** | `Y` |
 | **Activate Swap Powerup** | `L1` |
 | **Activate Bomb Powerup** | `R1` |
