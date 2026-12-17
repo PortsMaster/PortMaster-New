@@ -1,6 +1,6 @@
 ## Notes
 
-QuestCall is a kid-friendly, encrypted push-to-talk voice walkie-talkie and RetroArch Netplay relay built in pure Go for Linux gaming handhelds. It uses Yggdrasil mesh networking (with optional Telegram bridge fallback), ALSA (`arecord` / `aplay`) voice messaging with oldest-unread playback and arrival chimes, D-pad voice clip browsing, an on-device QR Admin Setup portal (`X`), and a `--daemon` background mode (`Start`) that keeps mesh peering and Netplay alive (`127.0.0.1:55435`) while playing games.
+QuestCall is a kid-friendly, encrypted push-to-talk voice walkie-talkie and RetroArch Netplay relay built in pure Go for Linux gaming handhelds. It uses Yggdrasil mesh networking (with optional Telegram bridge fallback), ALSA (`arecord` / `aplay`) voice messaging with oldest-unread playback and arrival chimes, D-pad voice clip browsing, an on-device QR Admin Setup portal (`Select`), and a `--daemon` background mode (`Start`) that keeps mesh peering and Netplay alive (`127.0.0.1:55435`) while playing games.
 
 QuestCall reads handheld gamepad events directly through Linux `evdev` and renders natively via Wayland or `fbdev`, so `gptokeyb2` is intentionally omitted to avoid duplicate push-to-talk events. Optionally set `ALSA_CAPTURE_DEVICE` if your handheld needs a specific ALSA capture PCM device (auto-detection probes `arecord -l`).
 
@@ -15,7 +15,7 @@ Thanks to [Is0cre](https://github.com/Is0cre/questcall) ([questcall.online](http
 | Hold A | Record and send encrypted voice message |
 | B | Play oldest unread clip (or selected clip) / stop playback |
 | Y | Toggle RetroArch Netplay tunnel (`127.0.0.1:55435`) |
-| X | Open or close on-device QR Admin Setup portal |
+| Select | Open or close on-device QR Admin Setup portal |
 | LB / RB | Step previous / next clip |
 | Start | Hide UI and hand off to background daemon (`--daemon`) |
 | Select + Start | Quit QuestCall completely |
