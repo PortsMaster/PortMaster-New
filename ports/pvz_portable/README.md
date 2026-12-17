@@ -12,13 +12,16 @@ Plants vs. Zombies Portable running on Linux handheld devices via PortMaster.
 
 ## Controls
 
-| Button       | Action                                                                                        |
-| --------------| -----------------------------------------------------------------------------------------------|
-| A            | Click/place plant                                                                             |
-| B            | Grab shovel/cancel shovel                                                                     |
-| X            | Whack a zombie in the minigame of the same name / pull the lever in the slot machine minigame |
-| Select       | Pause game                                                                                    |
-| DPAD         | Move virtual cursor                                                                           |
-| Any joystick | Move virtual cursor                                                                           |
-| L1/L2        | Select previous seed packet                                                                   |
-| R1/R2        | Select next seed packet                                                                       |
+| Button       | Action                                                                                        |     |
+| --------------| -----------------------------------------------------------------------------------------------| -----|
+| A            | Click/place plant                                                                             |     |
+| B            | Grab shovel/cancel shovel                                                                     |     |
+| X            | Whack a zombie in the minigame of the same name / pull the lever in the slot machine minigame |     |
+| Select       | Pause game                                                                                    |     |
+| DPAD         | Move virtual cursor                                                                           |     |
+| Any joystick | Move virtual cursor                                                                           |     |
+| L1/L2        | Select previous seed packet                                                                   |     |
+| R1/R2        | Select next seed packet                                                                       |     |
+
+## Compile
+Visit the [PvZ-Portmaster Repo](https://github.com/nullptr97j/PvZ-PortMaster) and follow its instructions to compile the game.
