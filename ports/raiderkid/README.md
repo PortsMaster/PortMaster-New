@@ -8,6 +8,10 @@ Special thanks to Knifethrower for his guidance as well as wild1walker for https
 
 Thank you to the PortMaster community for the tests and feedback!
 
+### Steam Instructions
+* [Open Steam console](steam://open/console)
+* Copy and paste command: download_depot 1085040 1085045
+
 ## Controls
 
 | Button | Action |
