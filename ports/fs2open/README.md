@@ -108,19 +108,19 @@ Instructions are intended for Ubuntu 22.04.
 
 Enable arm64 packages. On Ubuntu they come from ports.ubuntu.com, so first limit the existing package sources to amd64. This edits /etc/apt/sources.list; on a machine you use for other things, check it first:
 sudo dpkg --add-architecture arm64
-sudo sed -i 's/^deb http/deb \[arch=amd64] http/' /etc/apt/sources.list
-printf 'deb \[arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy%s main restricted universe multiverse\\n' "" -updates -security | sudo tee /etc/apt/sources.list.d/arm64-ports.list
+sudo sed -i 's/^deb http/deb [arch=amd64] http/' /etc/apt/sources.list
+printf 'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy%s main restricted universe multiverse\n' "" -updates -security | sudo tee /etc/apt/sources.list.d/arm64-ports.list
 
 Install the cross compiler, the build tools and the few arm64 libraries the build links against:
 
-sudo apt update \&\& sudo apt install gcc-aarch64-linux-gnu g++-aarch64-linux-gnu g++ make git python3-pip libx11-dev:arm64 libxext-dev:arm64
+sudo apt update && sudo apt install gcc-aarch64-linux-gnu g++-aarch64-linux-gnu g++ make git python3-pip libx11-dev:arm64 libxext-dev:arm64
 
 Ubuntu 22.04's own CMake is older than the one these steps were tested with. Install a current one for your user:
-pip3 install --user cmake \&\& export PATH="$HOME/.local/bin:$PATH" \&\& cmake --version
+pip3 install --user cmake && export PATH="$HOME/.local/bin:$PATH" && cmake --version
 
 2\. Source
 
-git clone --recursive -b handheld-port https://github.com/Ganimoth/fs2open.github.com.git fs2open \&\& cd fs2open
+git clone --recursive -b handheld-port https://github.com/Ganimoth/fs2open.github.com.git fs2open && cd fs2open
 
 \--recursive also fetches lib/libRocket, a submodule the build needs. All commands below run from this fs2open folder unless they say otherwise.
 
@@ -128,7 +128,7 @@ git clone --recursive -b handheld-port https://github.com/Ganimoth/fs2open.githu
 
 The build embeds shaders and tables into the binary with a small tool, embedfile, which has to run on the build machine. Build it for the host first:
 
-mkdir -p build/host-embedfile \&\& g++ -O2 -std=c++17 -o build/host-embedfile/embedfile tools/embedfile/embedfile.cpp
+mkdir -p build/host-embedfile && g++ -O2 -std=c++17 -o build/host-embedfile/embedfile tools/embedfile/embedfile.cpp
 
 Configure the cross build. The first configure downloads fs2open's prebuilt arm64 libraries (SDL3 headers, FFmpeg, OpenAL Soft, shaderc) into build/aarch64-vulkan/lib/prebuilt/:
 
@@ -152,9 +152,9 @@ make -j$(nproc) Freespace2
 
 From the folder that contains fs2open:
 
-git clone -b sdl2-backend https://github.com/bmdhacks/SDL.git sdl3-shim \&\& git -C sdl3-shim checkout 6057d79 \&\& git -C sdl3-shim apply ../fs2open/handheld/sdl3-shim/sdl3-shim-vulkan.patch
+git clone -b sdl2-backend https://github.com/bmdhacks/SDL.git sdl3-shim && git -C sdl3-shim checkout 6057d79 && git -C sdl3-shim apply ../fs2open/handheld/sdl3-shim/sdl3-shim-vulkan.patch
 
-git clone https://github.com/KhronosGroup/SPIRV-Cross.git \&\& git -C SPIRV-Cross checkout 41c2648c7d1d45b9c97922af2f6ad75e26802c29
+git clone https://github.com/KhronosGroup/SPIRV-Cross.git && git -C SPIRV-Cross checkout 41c2648c7d1d45b9c97922af2f6ad75e26802c29
 
 mkdir -p shim-build && cd shim-build && cmake ../sdl3-shim -G "Unix Makefiles" \
   -DCMAKE_TOOLCHAIN_FILE=$PWD/../fs2open/handheld/toolchain-aarch64.cmake -DCMAKE_BUILD_TYPE=Release \
