@@ -16,6 +16,14 @@ fail() { echo "SETUP FAILED: $1" | tee -a "$LOG"; exit 1; }
 
 [ -x "$Z7" ] || fail "PortMaster's 7zzs not found ($Z7): update PortMaster."
 
+# Port update (the launcher runs "setup <GAMEDIR> <7ZZS> update" when a new kit sits next to a built game): the new kit
+# only brings a new runtime library; the compiled game does not change, so no rebuild.
+if [ "$3" = update ]; then
+  "$Z7" x -so "$KITXZ" 2>> "$LOG" | tar -xOf - ./lib/libhmrt.so > "$BIN/libhmrt.so.new" && [ -s "$BIN/libhmrt.so.new" ] \
+    && mv "$BIN/libhmrt.so.new" "$BIN/libhmrt.so" && sync && rm -f "$KITXZ" && echo "Updated libhmrt.so" >> "$LOG" && exit 0
+  rm -f "$BIN/libhmrt.so.new"; fail "update: could not take libhmrt.so from hmkit.tar.xz (free space?)."
+fi
+
 # GOG: the Linux installer itself may sit in gamedata/. It is a shell script with a zip appended: take the game
 # files out of it, then delete it (the game files are what the port keeps).
 GD="$GAMEDIR/gamedata"

@@ -34,7 +34,7 @@ Korean (한국어) uses the fonts and text of the Korean fan patch:
 | Start | Pause menu |
 | Select + Start | Quit |
 
-Until you first use a right stick, you aim where you walk: the player turns to face the d-pad (or stick) direction, and a short d-pad tap turns on the spot. Hold L1 to keep your aim while walking. Once you push a right stick, aiming is normal twin-stick for the rest of the session.
+Until you first use a right stick, you aim where you walk: the player turns to face the d-pad (or stick) direction, and a short d-pad tap turns on the spot. Hold Y to keep your aim while walking. Once you push a right stick, aiming is normal twin-stick for the rest of the session.
 
 ## Compile
 

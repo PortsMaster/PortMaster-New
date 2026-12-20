@@ -34,6 +34,8 @@ if [ ! -x "$GAMEDIR/bin/hotline" ]; then
   nice -n 10 "$GAMEDIR/tools/hmsplash" "$GAMEDIR/gamedata" "$GAMEDIR/setup_log.txt" $SETUP "$PICK" "${CUR:-0}"
   wait $SETUP || { pm_finish; exit 1; }
 fi
+# Port update: a new kit next to the built game brings a new runtime library (the compiled game stays)
+[ -f "$GAMEDIR/hmkit.tar.xz" ] && bash "$GAMEDIR/tools/setup" "$GAMEDIR" "$controlfolder/7zzs.${DEVICE_ARCH}" update
 
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
