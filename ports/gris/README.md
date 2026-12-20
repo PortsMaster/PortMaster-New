@@ -39,9 +39,16 @@ GRIS's Steam calls get the answers of a PC where Steam is not running (`ua_host`
 
 ### Updating from the first release
 
-The first release played faraway sounds at full volume: in the desert, the rock creatures' steps crackled all the
-time. Now sounds fade with distance. The fix is partly in the sound files the setup makes: a game that was set up
-before the update keeps working with the old sound until the setup runs once more:
+Three things are fixed since the first release:
+
+- Faraway sounds played at full volume: in the desert, the rock creatures' steps crackled all the time. Now sounds
+  fade with distance.
+- The camera sat too high: when the game starts, Gris's legs and feet were cut off. Now it shows what the PC version
+  shows, and the two logos before the title have their full size.
+- The sound could break up in busy places such as the desert storm and not recover. This one works right after the update.
+
+The first two are in the files the setup makes: a game that was set up before the update keeps working with the old
+sound and camera until the setup runs once more:
 
 1. Update GRIS in PortMaster.
 2. Put the game in `ports/gris/gamedata/` again, as for the first setup.
@@ -91,8 +98,10 @@ builds `ua_host`, `tools/asmpatch/build.sh` the setup's asmpatch, and
 `pmunity port new` and `pmunity port package` make the port's base; its setup comes from the `mono-arm64` template.
 The runtime (`ua_host` and the Mono bridge) and the setup's `pmu` (`setup-rs/tools/build_pmu.sh`) are
 portmaster-unity's main at cc4422c2 with its pull requests 38 (sound markers), 39 (black bars), 41 (PowerVR) and
-44 (sounds fade with distance); the setup's asmpatch and the port's base are from an earlier main
-(e890d6a), the asmpatch with the port's own `gris-aspect` patch (the screen's shape). The setup's screen is the port's own (`pmpatcher`). Hardware video is
+44 (sounds fade with distance); `ua_host` also has a change that is not in portmaster-unity yet (after a dropout the
+sounds go on from where they should be by then). The setup's asmpatch and the port's base are from an earlier main
+(e890d6a), the asmpatch with the port's own patches `gris-aspect` (the screen's shape) and `gris-sprite-units` (the
+camera's height and the logos' size with the half-size textures). The setup's screen is the port's own (`pmpatcher`). Hardware video is
 [libpmhwdec](https://github.com/Knifethrower/pmhwdec) at 6462395: `bash build.sh` and `ARCH=armhf bash build.sh`.
 
 ## Licenses
