@@ -11,7 +11,7 @@ Thanks to `Volition` for making this great game and developers of `FS2Open` proj
 2) The port is forcing set resolution as the built-in selector is not flexible enough, by default it is at 640x480. In the launch script, modify the line `RENDER_RES="640x480"` to set your desired resolution.
 
 
-You can run mods, add mods files in a separate folder and add the parameter into the launch line with name matching the folder name, like `-mod SomeCampaign.`
+3) You can run mods, add mods files in a separate folder and add the parameter into the launch line with name matching the folder name, like `-mod SomeCampaign.`
 
 ## Controls
 
