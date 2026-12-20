@@ -1,6 +1,6 @@
 ## Notes
 
-Thanks to `Volition` for making this great game and developers of `FS2Open` project for keeping the game alive and allowing this port to exist in the first place.
+Thanks to `Volition` for making this great game and developers of `FreeSpace 2 Source Code Project` project for keeping the game alive and allowing this port to exist in the first place.
 
 ---
 
