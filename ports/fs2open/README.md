@@ -132,8 +132,6 @@ mkdir -p build/host-embedfile && g++ -O2 -std=c++17 -o build/host-embedfile/embe
 
 Configure the cross build. The first configure downloads fs2open's prebuilt arm64 libraries (SDL3 headers, FFmpeg, OpenAL Soft, shaderc) into build/aarch64-vulkan/lib/prebuilt/:
 
-mkdir -p build/aarch64-vulkan \&\& cd build/aarch64-vulkan \&\& cmake ../.. -G "Unix Makefiles" \\
-
 mkdir -p build/aarch64-vulkan && cd build/aarch64-vulkan && cmake ../.. -G "Unix Makefiles" \
   -DCMAKE_TOOLCHAIN_FILE=$PWD/../../handheld/toolchain-aarch64.cmake -DCMAKE_BUILD_TYPE=Release \
   -DFSO_BUILD_WITH_OPENGL=ON -DFSO_BUILD_WITH_OPENGL_ES=ON -DFSO_BUILD_WITH_VULKAN=ON -DVULKAN_USE_PRECOMPILED=ON \
