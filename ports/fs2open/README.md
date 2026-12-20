@@ -15,7 +15,7 @@ You can run mods, add mods files in a separate folder and add the parameter into
 
 ## Controls
 
-FreeSpace 2 has a lot of controls, so this port uses three modifier layers: hold L1 or R1 (or both for this layer) to change what the other buttons do. To cover all default controls it needs a device with two analog with clickable sticks, but the bindings on the second stick are very much optional.
+FreeSpace 2 has a lot of controls, so this port uses three modifier layers: hold L1 or R1 (or both for this layer) to change what the other buttons do. To cover all default controls it needs a device with two analog clickable sticks, but the bindings on the second stick are very much optional.
 
 ### Basic Controls:
 
