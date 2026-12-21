@@ -30,6 +30,7 @@ cd $GAMEDIR
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
 # Exports
+system_libs="${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export LD_LIBRARY_PATH="$GAMEDIR/libs.${DEVICE_ARCH}:$LD_LIBRARY_PATH"
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 export TEXTINPUTINTERACTIVE="Y"
@@ -56,9 +57,32 @@ if [ ! -f patchlog.txt ]; then
 fi
 
 # Gptk and run port
-$GPTOKEYB "mkxp-z.${DEVICE_ARCH}" -c "./hylics.gptk" &
-pm_platform_helper "$GAMEDIR/mkxp-z.${DEVICE_ARCH}" >/dev/null
-./mkxp-z.${DEVICE_ARCH}
+engine="$GAMEDIR/mkxp-z.${DEVICE_ARCH}"
+runtime="$GAMEDIR/runtime-yjit"
+stdlib="$runtime/ruby-3.3.14"
+if [ "$DEVICE_ARCH" = aarch64 ] && [ -f "$runtime/mkxp-z.aarch64" ]; then
+    $ESUDO chmod +x "$runtime/mkxp-z.aarch64"
+    if libraries=$(LD_LIBRARY_PATH="$runtime/lib$system_libs" LD_TRACE_LOADED_OBJECTS=1 "$runtime/mkxp-z.aarch64" 2>&1) &&
+       [[ "$libraries" != *"not found"* ]]; then
+        if [ ! -d "$stdlib" ] && unpack=$(mktemp -d "$runtime/.ruby.XXXXXX"); then
+            tar -xzf "$runtime/stdlib.tar.gz" -C "$unpack" && mv -T "$unpack" "$stdlib"
+            [ -d "$unpack" ] && rm -rf -- "$unpack"
+        fi
+
+        if [ -d "$stdlib" ]; then
+            engine="$runtime/mkxp-z.aarch64"
+            export LD_LIBRARY_PATH="$runtime/lib$system_libs"
+            export RUBYLIB="$stdlib:$stdlib/aarch64-linux"
+            echo "[Hylics] Using mkxp-z with Ruby 3.3 and YJIT"
+        fi
+    fi
+    [ "$engine" = "$runtime/mkxp-z.aarch64" ] || echo "[Hylics] Ruby 3.3 runtime unavailable, using the original engine"
+fi
+
+$ESUDO chmod +x "$engine"
+$GPTOKEYB "${engine##*/}" -c "./hylics.gptk" &
+pm_platform_helper "$engine" >/dev/null
+"$engine"
 
 # Cleanup
 pm_finish
