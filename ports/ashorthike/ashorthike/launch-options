@@ -32,12 +32,28 @@ run_launch_picker() {
   local aspect frame_mode game_fps width vsync=0
   local prefs="$GAMEDIR/player/data/shared_prefs/com.pmunity.ashorthike.v2.playerprefs.prefs"
   local saved_width="${default_pixel_width:-0}" saved_fps=30 saved_vsync=0
-  local resolution_default=0 fps_default=0 resolution_options height i
+  local aspect_default=0 resolution_default=0 fps_default=0 resolution_options height i
+  local settings="$GAMEDIR/launch-settings.txt" temporary
   local widths=(0 240 384 480 640 960)
   local saved
   if [ -f "$prefs" ]; then
     saved=$(awk -F '\t' -v w="$saved_width" -v f=30 -v v=0 '$2=="PIXWIDTH_" {w=$3} $2=="TARGET_FPS_" {f=$3} $2=="vsync" {v=$3} END {print w, f, v}' "$prefs")
     read -r saved_width saved_fps saved_vsync <<< "$saved"
+  fi
+  if [ "$saved_vsync" = 1 ]; then
+    fps_default=2
+  else
+    case "$saved_fps" in 60) fps_default=1 ;; -1) fps_default=3 ;; esac
+  fi
+  # Respect an explicit advanced frame-rate override from port.env.
+  case "${UA_FRAME_RATE:-30}" in 60) fps_default=1 ;; desktop) fps_default=2 ;; 1000) fps_default=3 ;; esac
+
+  # Restore the last confirmed launcher choices, independently of Unity preferences.
+  if [ -f "$settings" ] && read -r aspect_index fps_index width extra < "$settings" &&
+     [[ $aspect_index =~ ^[0-3]$ && $fps_index =~ ^[0-3]$ && $width =~ ^(0|[1-9][0-9]{0,3})$ && -z $extra ]]; then
+    aspect_default=$aspect_index
+    fps_default=$fps_index
+    saved_width=$width
   fi
   # Show the actual current resolution, with Native as an explicit choice.
   [[ $saved_width =~ ^(0|[1-9][0-9]{0,3})$ ]] || saved_width="${default_pixel_width:-0}"
@@ -54,17 +70,10 @@ run_launch_picker() {
     height=$(( (saved_width * 9 + 8) / 16 ))
     resolution_options+="|${saved_width}×${height}"
   fi
-  if [ "$saved_vsync" = 1 ]; then
-    fps_default=2
-  else
-    case "$saved_fps" in 60) fps_default=1 ;; -1) fps_default=3 ;; esac
-  fi
-  # Respect an explicit advanced frame-rate override from port.env.
-  case "${UA_FRAME_RATE:-30}" in 60) fps_default=1 ;; desktop) fps_default=2 ;; 1000) fps_default=3 ;; esac
 
   chmod +x "$picker" 2>/dev/null || return 2
   picker_result=$(mktemp "$GAMEDIR/.picker-result.XXXXXX") || return 2
-  GAMEPAD_PICKER_OUTPUT="$picker_result" "$picker" --settings --defaults "0,$fps_default,$resolution_default" \
+  GAMEPAD_PICKER_OUTPUT="$picker_result" "$picker" --settings --defaults "$aspect_default,$fps_default,$resolution_default" \
     'Aspect ratio|Automatic|Native|4:3|16:9' \
     'Frame rate|30 FPS|60 FPS|VSync|No VSync (Unlimited)' \
     "$resolution_options" > /dev/null
@@ -94,6 +103,15 @@ run_launch_picker() {
   width=${widths[resolution_index]}
 
   apply_launch_preferences || return $?
+  # Store the actual render width so choices remain valid if the menu changes.
+  if temporary=$(mktemp "${settings}.XXXXXX"); then
+    if ! printf '%s %s %s\n' "$aspect_index" "$fps_index" "$width" > "$temporary" || ! mv -f "$temporary" "$settings"; then
+      rm -f "$temporary"
+      echo "Could not save launch settings."
+    fi
+  else
+    echo "Could not save launch settings."
+  fi
   export UA_FRAME_RATE="$frame_mode"
   # Unity's Android player needs a positive cap, so unlimited requests 1000 FPS.
   # Mailbox removes framebuffer pacing; this mode can introduce screen tearing.

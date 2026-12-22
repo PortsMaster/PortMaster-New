@@ -64,13 +64,13 @@ Screens narrower than 4:3 automatically use a 16:9 viewport with black bars abov
 
 ## Launch options
 
-The gamepad-navigable [gamepad-picker](https://github.com/Cebion/gamepad-picker) by Cebion appears before every launch as a single settings screen. Use the D-pad to move between options and left/right (or A) to change a value. Select **Launch Game** to start. The default selection launches with the automatic aspect, 30 FPS cap and current game settings. Available choices:
+The gamepad-navigable [gamepad-picker](https://github.com/Cebion/gamepad-picker) by Cebion appears before every launch as a single settings screen. Use the D-pad to move between options and left/right (or A) to change a value. Select **Launch Game** to start. On the first launch, the picker uses the automatic aspect and current game settings. After selecting **Launch Game**, the picker remembers your aspect, frame rate and resolution for the next launch. Available choices:
 
 - Aspect: automatic, native fullscreen, 4:3 or 16:9.
 - Frame rate: 30 FPS, 60 FPS, VSync (display refresh), or No VSync (Unlimited). Unlimited disables EGL VSync and uses the framebuffer mailbox mode, with an effectively uncapped 1000 FPS target because Unity Android requires a positive value. Screen tearing may occur.
-- Resolution: Native, 240×135, 384×216, 480×270, 640×360, or 960×540. Native uses the viewport width, and the other values are the game's internal pixel resolutions. Aspect controls the displayed viewport. The saved resolution is shown directly rather than as a generic setting.
+- Resolution: Native, 240×135, 384×216, 480×270, 640×360, or 960×540. Native uses the viewport width, and the other values are the game's internal pixel resolutions. Aspect controls the displayed viewport. The last selected resolution is shown directly.
 
-The selected frame rate, VSync setting and any explicit render resolution update only their corresponding game preferences. The game's shadows, effects, other settings and save data are preserved. An explicit aspect selection applies to the current launch. Press B to cancel the launch. If the picker fails to start, the port uses its normal defaults. The settings-screen changes to gamepad-picker are included as a patch in `ashorthike/source/gamepad-picker-settings.patch`, based on upstream commit `8aa4351`.
+The selected frame rate, VSync setting and any explicit render resolution update only their corresponding game preferences. The game's shadows, effects, other settings and save data are preserved. Press B to cancel without saving changes. If the picker fails to start, the port uses its normal defaults. The settings-screen changes to gamepad-picker are included as a patch in `ashorthike/source/gamepad-picker-settings.patch`, based on upstream commit `8aa4351`.
 
 ## Compile
 
