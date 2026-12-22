@@ -24,6 +24,8 @@ cd "$GAMEDIR"
 if [ ! -f "$GAMEDIR/player/.ready" ]; then
   # ZIP extraction may drop the executable bit required by PortMaster's patcher.
   chmod +x "$GAMEDIR/setup/install" 2>/dev/null || true
+  # setup/install unpacks a GOG installer with PortMaster's own 7-Zip.
+  export controlfolder
   export PATCHER_FILE="$GAMEDIR/setup/install"
   export PATCHER_GAME="A Short Hike"
   export PATCHER_TIME="2 to 5 minutes, once"
@@ -32,7 +34,7 @@ if [ ! -f "$GAMEDIR/player/.ready" ]; then
   if [ ! -f "$GAMEDIR/player/.ready" ]; then
     # Show the precise setup error emitted to patchlog.txt by setup/install.
     setup_err=$(sed -n 's/^PATCH_FAIL_MSG://p' "$GAMEDIR/patchlog.txt" 2>/dev/null | tail -n 1)
-    pm_show_error "A Short Hike setup failed: ${setup_err:-Check README.md and install the required Steam Linux depot using an up-to-date PortMaster.} (log: ports/ashorthike/patchlog.txt)."
+    pm_show_error "A Short Hike setup failed: ${setup_err:-Put the GOG Linux installer or the Steam Linux depot in ports/ashorthike/gamedata and update PortMaster.} (log: ports/ashorthike/patchlog.txt)."
     pm_finish
     exit 1
   fi

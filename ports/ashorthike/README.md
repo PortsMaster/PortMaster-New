@@ -1,27 +1,31 @@
 ## Notes
 
-Thanks to adamgryu for creating A Short Hike!
+Thanks to adamgryu for creating A Short Hike! Thanks to Knifethrower for contributing GOG Linux support and dArkOS testing.
 
 ## Requirements
 
 - 64-bit ARM (aarch64), glibc 2.30 or newer, and at least 1 GB RAM.
-- About 650 MB of free storage after copying the original Steam game files, for first-time conversion.
+- Free storage for first-time conversion, after copying the game files: about 1.2 GB with the GOG installer, or 900 MB with the Steam files. Most of it is freed again after setup.
 
 ## Installation
 
-A Short Hike is also available DRM-free from [GOG](https://www.gog.com/en/game/a_short_hike). This tester build requires the Steam Linux depot below; the GOG build has yet to be verified for compatibility.
+You need the Linux version of the game, from either [GOG](https://www.gog.com/en/game/a_short_hike) or Steam.
 
 1. Extract the ZIP into your ports directory using PortMaster or place `A Short Hike.sh` and `ashorthike/` in your ports folder.
-2. In the Steam desktop client, signed in to an account that owns the game, open `steam://open/console` and enter:
+2. Add the game files, from one of the two stores:
+
+   **GOG:** download the Linux installer, `a_short_hike_1_10_1_patched_85630.sh`, and copy it into `ashorthike/gamedata/` as it is. The port unpacks it on first launch. Other versions may fail assembly hash checks.
+
+   **Steam:** in the Steam desktop client, signed in to an account that owns the game, open `steam://open/console` and enter:
    ```text
    download_depot 1055540 1055543 149383706910377774
    ```
    When the download finishes, open `steamapps/content/app_1055540/depot_1055543` in your Steam installation. Copy `AShortHike_Data` into `ashorthike/gamedata/`. If `MonoBleedingEdge` is beside `AShortHike_Data`, copy it there as well. Other manifests, including the beta, may fail assembly hash checks.
 3. Launch A Short Hike—the PortMaster patcher screen will show first-time conversion progress (2–5 minutes). On ROCKNIX/Panfrost, the very first launch after conversion also warms the Mesa shader cache for 1–2 minutes before the title screen appears. If setup fails, see `ashorthike/patchlog.txt` (or `ashorthike/log.txt` for runtime).
 
-The archive contains the launcher, setup helpers, donor Unity 2021.3.45f2 ARM64 runtime package, and ARM64 host components. You only supply the Steam game files. No existing PC save is required or imported.
+The archive contains the launcher, setup helpers, donor Unity 2021.3.45f2 ARM64 runtime package, and ARM64 host components. You only supply the game files. No existing PC save is required or imported.
 
-After first-time setup has completed and the game launches successfully, you may remove the original Steam files from `ashorthike/gamedata/` to reclaim about 294 MiB on the handheld. Keep a copy on your computer in case the port needs to be reinstalled or repatched. Keep `ashorthike/player/`, which contains the installed game and its save data.
+After first-time setup has completed and the game launches successfully, you may remove the GOG installer (about 224 MiB) or the original Steam files (about 294 MiB) from `ashorthike/gamedata/`. Keep a copy on your computer in case the port needs to be reinstalled or repatched. Keep `ashorthike/player/`, which contains the installed game and its save data.
 
 ## Steam integration
 
