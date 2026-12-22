@@ -1,6 +1,6 @@
 ## Notes
 
-Thanks to adamgryu for creating A Short Hike! Thanks to Knifethrower for contributing GOG Linux support and dArkOS testing.
+Thanks to adamgryu for creating A Short Hike! Thanks to Knifethrower for contributing GOG Linux support, the startup graphics settings fix, and dArkOS and AmberELEC testing.
 
 ## Requirements
 

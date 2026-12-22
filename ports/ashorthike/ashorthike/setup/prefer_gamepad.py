@@ -1,5 +1,6 @@
 import hashlib
 import pathlib
+import re
 import struct
 import sys
 
@@ -68,6 +69,21 @@ if assembly[awake:awake + len(original_awake)] != original_awake:
 hide_touch_controls = bytes.fromhex(
     f"360228{build['get_game_object']}166f{build['set_active']}2a")
 assembly[awake:awake + len(hide_touch_controls)] = hide_touch_controls
+
+# ExtendedQualitySettings.LoadSettingsPrefs reads the saved shadows, effects and
+# base level only when Unity starts at quality level 5 (custom). This player
+# starts at 4, so the game replaced them with that level's values on every
+# launch. Always read them: skip the level check and the branch that resets them.
+level_check = list(re.finditer(
+    rb'\x28..\x00\x0a\x1b\x2e\x06'  # if (QualitySettings.GetQualityLevel() != 5) {
+    rb'\x28..\x00\x06\x2a'          #     SynchronizeSettingsWithQualityLevel(); return; }
+    rb'\x72..\x00\x70\x15\x28',     # PlayerPrefsAdapter.GetInt("base_level", -1)
+    assembly, re.DOTALL))
+if len(level_check) == 1:
+    start = level_check[0].start()
+    assembly[start:start + 8] = bytes(6) + b'\x2b\x06'  # nop x6, br.s
+else:
+    print('  Graphics settings check not found; the game will reset them at launch.')
 
 # GetButtonName may run before bindings are available. Supply the standard
 # Xbox face labels for those four actions and keep all real binding names.
