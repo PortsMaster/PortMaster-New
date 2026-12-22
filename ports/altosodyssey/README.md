@@ -16,12 +16,22 @@ Tested on Anbernic RG35XX H (muOS 2606.0 Andromeda, 640x480) with working Wwise 
 
 | Button | Action |
 | --- | --- |
-| D-Pad / Left Stick | Move touch cursor |
-| A | Tap / Hold (jump / backflip) |
+| D-Pad / Left Stick | Navigate menus |
+| A | Confirm / jump / hold to backflip |
+| Start | Pause / resume |
+| A (Photo Mode) | Take photo |
+| B (Photo Mode) | Close photo preview / resume the run |
+| Y | Toggle touch cursor for touch-only screens |
+| D-Pad / Left Stick (cursor) | Move cursor |
+| A (cursor) | Tap / hold |
 | Select + Start | Quit |
+
+## Photos
+
+Photos are saved automatically as PNG files in the port's `altosodyssey/photos/` directory when the photo preview appears. You can copy them from the handheld's storage. Press B to return from the preview to the camera, then B again to resume gameplay.
 
 ## Compile
 
 The shared runtime includes a [Steam compatibility stub](https://github.com/wild1walker/portmaster-unity/blob/2c02e5b16d94983d487a4ebecb9241661e8ec7c2/runtime/host/steamstub.c) that answers as a PC without a running Steam client. Initialization fails and the stub declines requests to restart through Steam.
 
-Built from [PortMaster Unity](https://github.com/wild1walker/portmaster-unity) commit `2c02e5b16d94983d487a4ebecb9241661e8ec7c2` with `patches/alto-runtime.patch` applied (`GLIBC_2.30` target).
+Built from [PortMaster Unity](https://github.com/wild1walker/portmaster-unity) commit `2c02e5b16d94983d487a4ebecb9241661e8ec7c2` with `patches/alto-runtime.patch` and `patches/photo-mode-controller.patch` applied (`GLIBC_2.30` target). The Photo Mode patch uses Unity IL2CPP to detect the active camera screen, handle shutter and back buttons, and save the captured texture as a PNG.

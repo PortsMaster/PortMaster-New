@@ -1,0 +1,318 @@
+--- a/runtime/host/pointer.c
++++ b/runtime/host/pointer.c
+@@ -46,6 +46,8 @@
+ // discard) are put back. GLES 2 contexts (a game set to GLES2): the one framebuffer binding, no
+ // rasterizer discard, so no enum is used that the context would reject.
+ #include "glpresent.h"
++extern int odyssey_photo_back(int key, int down);
++extern void odyssey_photo_size(int width, int height);
+ #include "pointer.h"
+ #include "../jni/unityplayer.h"
+
+@@ -218,6 +220,7 @@
+ int pointer_init(int width, int height, int *next_id)
+ {
+     P.width = width > 0 ? width : 640; P.height = height > 0 ? height : 480;
++    odyssey_photo_size(P.width, P.height);
+     const char *km = getenv("UA_KEYMAP");
+     if (km && *km)
+     {
+@@ -252,7 +255,7 @@
+     const char *e = getenv("UA_POINTER");
+     if (!e || !*e || !strcmp(e, "0")) return 0;
+     P.events = !strcasecmp(e, "touch") ? EV_TOUCH : EV_MOUSE;
+-    P.on = 1;
++    P.on = !getenv("UA_POINTER_INITIAL_OFF");
+     const char *mv = getenv("UA_POINTER_MOVE") ? getenv("UA_POINTER_MOVE") : "lstick,dpad";
+     if (strstr(mv, "lstick")) P.move |= MV_LSTICK;
+     if (strstr(mv, "rstick")) P.move |= MV_RSTICK;
+@@ -283,7 +286,7 @@
+     double sx = 0.5, sy = 0.5;
+     if (getenv("UA_POINTER_START")) sscanf(getenv("UA_POINTER_START"), "%lf/%lf", &sx, &sy);
+     px = sx * (P.width - 1); py = sy * (P.height - 1);
+-    draw_x = (int)px; draw_y = (int)py; shown = 1;
++    draw_x = (int)px; draw_y = (int)py; shown = P.on;
+     if (P.events == EV_MOUSE) { P.mouse_dev = (*next_id)++; add_device(P.mouse_dev, "Virtual Mouse", UP_SOURCE_MOUSE); }
+     fprintf(stderr, "[input] pointer mode (%s events): move with%s%s%s, %d buttons, speed %.0f px/s, cursor %s%s\n",
+             P.events == EV_MOUSE ? "mouse" : "touch", P.move & MV_LSTICK ? " lstick" : "", P.move & MV_RSTICK ? " rstick" : "",
+@@ -399,6 +402,7 @@
+
+ int pointer_key(int keycode, int down)
+ {
++    if (!P.on && odyssey_photo_back(keycode, down)) return 1;
+     if (swap_key && keycode == swap_key) { if (down) set_swapped(dstick ? dstick_on : !swapped); return 1; }
+     for (int i = 0; i < nkeymap; i++)
+         if (keymap[i].pad_key == keycode) { key_set(i, down); return 1; }
+--- a/runtime/host/uinav.c
++++ b/runtime/host/uinav.c
+@@ -12,12 +12,66 @@
+ #include "../loader/so_loader.h"
+
+ #include <stdint.h>
++#include <stdatomic.h>
++#include "../jni/unityplayer.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
++#include <sys/stat.h>
++#include <fcntl.h>
++#include <unistd.h>
+
+ static int g_on;
++static int photo_enabled;
++static atomic_int photo_active, photo_back;
++static int photo_pressed, photo_shutter_pressed;
++static atomic_int photo_preview, photo_shutter;
++static void *photo_manager_type, *photo_state_field, *photo_screen_type;
++static void *photo_current_screen, *photo_is_active;
++static void *photo_find_inactive, *photo_alive;
++static uintptr_t (*photo_handle_new)(void *, int);
++static void *(*photo_handle_get)(uintptr_t);
++static void (*photo_handle_free)(uintptr_t);
++static uintptr_t photo_handle;
++static double photo_next_find;
++static void *photo_sprite_field, *photo_encode;
++static void *photo_find, *photo_dismiss, *photo_get_active, *photo_panel_field;
++static void *(*photo_type)(void *);
++static void *(*photo_type_object)(void *);
++static void *(*photo_field)(void *, const char *);
++static void (*photo_read)(void *, void *, void *);
++static void *(*photo_class)(void *);
++static const char *(*photo_class_name)(void *);
++static int photo_width, photo_height, photo_touch_down;
++static int photo_last_state = -99;
++
++void odyssey_photo_size(int width, int height) {
++    photo_width = width;
++    photo_height = height;
++}
++
++int odyssey_photo_back(int key, int down) {
++    if (!photo_enabled) return 0;
++    if (key == UP_KEYCODE_BUTTON_A) {
++        if (down && atomic_load(&photo_active) && !atomic_load(&photo_preview)) {
++            photo_shutter_pressed = 1;
++            atomic_store(&photo_shutter, 1);
++        }
++        if (!photo_shutter_pressed) return 0;
++        if (!down) photo_shutter_pressed = 0;
++        return 1;
++    }
++    if (key != UP_KEYCODE_BUTTON_B) return 0;
++    if (down && atomic_load(&photo_active)) {
++        photo_pressed = 1;
++        atomic_store(&photo_back, 1);
++    }
++    if (!photo_pressed) return 0;
++    if (!down) photo_pressed = 0;
++    return 1;
++}
++
+ static int g_state;             // 0 not resolved yet, 1 ready, -1 given up
+ static double g_last;
+ static struct {
+@@ -48,6 +102,7 @@
+ {
+     const char *e = getenv("UA_UI_NAV");
+     g_on = e && *e && strcmp(e, "0");
++    photo_enabled = getenv("UA_ODYSSEY_PHOTO_BACK") != NULL;
+ }
+
+ static void *image(const char *name)
+@@ -77,10 +132,66 @@
+         !S(method, "il2cpp_class_get_method_from_name") || !S(invoke, "il2cpp_runtime_invoke") ||
+         !S(unbox, "il2cpp_object_unbox") || !S(array_length, "il2cpp_array_length"))
+     { fprintf(stderr, "[ui] UA_UI_NAV: libil2cpp lacks the API it needs, off\n"); return -1; }
++    if (photo_enabled) {
++        S(string_chars, "il2cpp_string_chars");
++        *(void **)&photo_type = so_dlsym(h, "il2cpp_class_get_type");
++        *(void **)&photo_type_object = so_dlsym(h, "il2cpp_type_get_object");
++        *(void **)&photo_field = so_dlsym(h, "il2cpp_class_get_field_from_name");
++        *(void **)&photo_read = so_dlsym(h, "il2cpp_field_get_value");
++        *(void **)&photo_class = so_dlsym(h, "il2cpp_object_get_class");
++        *(void **)&photo_class_name = so_dlsym(h, "il2cpp_class_get_name");
++    }
+     S(string_chars, "il2cpp_string_chars"); S(string_length, "il2cpp_string_length");
+ #undef S
+     void *ui = image("UnityEngine.UI"), *core = image("UnityEngine.CoreModule");
+     if (!ui || !core) return 0;                         // not loaded yet: try again later
++    if (photo_enabled && photo_type && photo_type_object && photo_field && photo_read && photo_class && photo_class_name) {
++        void *game = image("Assembly-CSharp");
++        void *manager = game ? I.class_from_name(game, "", "GameStateManager") : NULL;
++        void *photo = game ? I.class_from_name(game, "", "GuiPhotoMode") : NULL;
++        if (manager && photo) {
++            photo_manager_type = photo_type_object(photo_type(manager));
++            photo_screen_type = photo_type_object(photo_type(photo));
++            photo_state_field = photo_field(manager, "currentGameState");
++            photo_current_screen = I.method(manager, "get_currentScreen", 0);
++            photo_panel_field = photo_field(photo, "camButtonPanel");
++            photo_sprite_field = photo_field(photo, "photoSprite");
++            void *conversion = image("UnityEngine.ImageConversionModule");
++            if (conversion) photo_encode = method(conversion, "UnityEngine", "ImageConversion", "EncodeToPNG", 1);
++            photo_dismiss = I.method(photo, "DismissSocialPanel", 0);
++            void *object = I.class_from_name(core, "UnityEngine", "Object");
++            void *(*methods)(void *, void **) = so_dlsym(h, "il2cpp_class_get_methods");
++            const char *(*name)(void *) = so_dlsym(h, "il2cpp_method_get_name");
++            uint32_t (*count)(void *) = so_dlsym(h, "il2cpp_method_get_param_count");
++            void *(*param)(void *, uint32_t) = so_dlsym(h, "il2cpp_method_get_param");
++            char *(*type_name)(void *) = so_dlsym(h, "il2cpp_type_get_name");
++            void (*release)(void *) = so_dlsym(h, "il2cpp_free");
++            if (methods && name && count && param && type_name) {
++                void *iter = NULL, *candidate;
++                while ((candidate = methods(object, &iter))) {
++                    if (strcmp(name(candidate), "FindObjectOfType") || (count(candidate) != 1 && count(candidate) != 2)) continue;
++                    char *type = type_name(param(candidate, 0));
++                    int match = type && !strcmp(type, "System.Type");
++                    if (release && type) release(type);
++                    if (match && count(candidate) == 1) photo_find = candidate;
++                    if (match && count(candidate) == 2) {
++                        char *second = type_name(param(candidate, 1));
++                        if (second && !strcmp(second, "System.Boolean")) photo_find_inactive = candidate;
++                        if (release && second) release(second);
++                    }
++                }
++            }
++            photo_handle_new = so_dlsym(h, "il2cpp_gchandle_new");
++            photo_handle_get = so_dlsym(h, "il2cpp_gchandle_get_target");
++            photo_handle_free = so_dlsym(h, "il2cpp_gchandle_free");
++            photo_alive = I.method(object, "op_Implicit", 1);
++            photo_get_active = method(core, "UnityEngine", "GameObject", "get_activeInHierarchy", 0);
++            photo_is_active = method(core, "UnityEngine", "Behaviour", "get_isActiveAndEnabled", 0);
++            fprintf(stderr, "[photo] resolve manager=%d state=%d screen=%d panel=%d find=%d dismiss=%d\n",
++                !!photo_manager_type, !!photo_state_field, !!photo_screen_type, !!photo_panel_field, !!photo_find, !!photo_dismiss);
++        }
++    }
++    if (!g_on) return 1;
+     M.es_current = method(ui, "UnityEngine.EventSystems", "EventSystem", "get_current", 0);
+     M.es_selected = method(ui, "UnityEngine.EventSystems", "EventSystem", "get_currentSelectedGameObject", 0);
+     M.es_select = method(ui, "UnityEngine.EventSystems", "EventSystem", "SetSelectedGameObject", 1);
+@@ -125,15 +236,127 @@
+     fprintf(stderr, "[ui] selected \"%s\"\n", buf);
+ }
+
++static void photo_save(void *screen) {
++    const char *dir = getenv("UA_ODYSSEY_PHOTO_DIR");
++    if (!dir || !photo_sprite_field || !photo_encode || !screen) return;
++    void *sprite = NULL;
++    photo_read(screen, photo_sprite_field, &sprite);
++    if (!sprite) return;
++    void *get_texture = I.method(photo_class(sprite), "get_mainTexture", 0);
++    void *texture = get_texture ? call(get_texture, sprite, NULL) : NULL;
++    if (!texture) {
++        fprintf(stderr, "[photo] no texture, sprite=%s\n", photo_class_name(photo_class(sprite)));
++        return;
++    }
++    void *bytes = call(photo_encode, NULL, texture);
++    if (!bytes) {
++        fprintf(stderr, "[photo] PNG encoding failed\n");
++        return;
++    }
++    uint32_t length = I.array_length(bytes);
++    if (!length) return;
++    mkdir(dir, 0755);
++    char path[1024];
++    time_t stamp = time(NULL);
++    for (int sequence = 0; sequence < 100; sequence++) {
++        snprintf(path, sizeof path, "%s/odyssey-%lld-%02d.png", dir, (long long)stamp, sequence);
++        int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
++        if (fd < 0) continue;
++        const unsigned char *data = (const unsigned char *)bytes + 4 * sizeof(void *);
++        size_t written = 0;
++        while (written < length) {
++            ssize_t n = write(fd, data + written, length - written);
++            if (n <= 0) break;
++            written += (size_t)n;
++        }
++        close(fd);
++        if (written != length) unlink(path);
++        else fprintf(stderr, "[photo] saved %s (%u bytes)\n", path, length);
++        break;
++    }
++}
++
++static void photo_frame(void) {
++    if (!photo_enabled || !photo_find || !photo_manager_type || !photo_state_field) return;
++    float x = photo_width * 0.081f, y = photo_height * 0.58f;
++    if (photo_touch_down) {
++        up_inject_touch(UP_ACTION_UP, 1, NULL, &x, &y);
++        photo_touch_down = 0;
++        return;
++    }
++    void *current = photo_handle && photo_handle_get ? photo_handle_get(photo_handle) : NULL;
++    void *alive = current && photo_alive ? call(photo_alive, NULL, current) : NULL;
++    if (current && photo_alive && (!alive || !*(uint8_t *)I.unbox(alive))) {
++        photo_handle_free(photo_handle);
++        photo_handle = 0;
++        current = NULL;
++    }
++    if (!current && now() >= photo_next_find) {
++        photo_next_find = now() + 2.0;
++        if (photo_find_inactive) {
++            uint8_t include_inactive = 1;
++            void *args[] = { photo_screen_type, &include_inactive };
++            void *exc = NULL;
++            current = I.invoke(photo_find_inactive, NULL, args, &exc);
++            if (exc) current = NULL;
++        } else current = call(photo_find, NULL, photo_screen_type);
++        if (current && photo_handle_new && photo_handle_get && photo_handle_free) {
++            photo_handle = photo_handle_new(current, 0);
++            fprintf(stderr, "[photo] cached screen\n");
++        }
++    }
++
++    const char *screen_name = current ? photo_class_name(photo_class(current)) : "";
++    int active = current && photo_is_active && truth(photo_is_active, current);
++    int state = active ? 16 : -1;
++    if (state != photo_last_state) {
++        fprintf(stderr, "[photo] current screen=%s\n", screen_name);
++        photo_last_state = state;
++    }
++    int previous = atomic_exchange(&photo_active, active);
++    if (previous != active) fprintf(stderr, "[photo] active=%d state=%d\n", active, state);
++    void *screen = current, *panel = NULL;
++    if (active && screen && photo_panel_field) photo_read(screen, photo_panel_field, &panel);
++    int preview = 0;
++    if (panel) {
++        void *klass = photo_class(panel);
++        void *alpha = I.method(klass, "get_alpha", 0);
++        void *result = alpha ? call(alpha, panel, NULL) : NULL;
++        if (result) preview = *(float *)I.unbox(result) < 0.5f;
++        else if (photo_get_active && !strcmp(photo_class_name(klass), "GameObject"))
++            preview = !truth(photo_get_active, panel);
++    }
++    int prev = atomic_exchange(&photo_preview, preview);
++    if (prev != preview) {
++        fprintf(stderr, "[photo] preview=%d panel=%s\n", preview, panel ? photo_class_name(photo_class(panel)) : "");
++        if (preview) photo_save(screen);
++    }
++    if (atomic_exchange(&photo_shutter, 0) && active && !preview) {
++        void *take = I.method(photo_class(current), "TakePicture", 0);
++        if (take) { fprintf(stderr, "[photo] A: shutter\n"); call(take, current, NULL); }
++    }
++    if (!atomic_exchange(&photo_back, 0) || !active) return;
++    if (preview && photo_dismiss) {
++        fprintf(stderr, "[photo] B: dismiss preview\n");
++        call(photo_dismiss, screen, NULL);
++        return;
++    }
++    fprintf(stderr, "[photo] B: resume via touch panel=%s\n", panel ? photo_class_name(photo_class(panel)) : "");
++    up_inject_touch(UP_ACTION_DOWN, 1, NULL, &x, &y);
++    photo_touch_down = 1;
++}
++
+ void uinav_frame(void *user)
+ {
+     (void)user;
+-    if (!g_on || g_state < 0) return;
++    if ((!g_on && !photo_enabled) || g_state < 0) return;
+     double t = now();
+     if (t - g_last < 0.1) return;
+     g_last = t;
+     if (!g_state && !(g_state = resolve())) return;
+     if (g_state < 0) return;
++    photo_frame();
++    if (!g_on) return;
+
+     void *es = call(M.es_current, NULL, NULL);
+     if (!es) return;

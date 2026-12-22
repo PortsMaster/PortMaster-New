@@ -32,7 +32,13 @@ fi
 [ "${DEVICE_CPU:-}" = "h700" ] && export UA_SOC_MODEL=H700 UA_SOC_MANUFACTURER=Allwinner
 export UA_MAX_DT=0.05
 export UA_GL_MEMO=0
+export UA_PAD_NAME="Microsoft X-Box 360 pad"
+export UA_ODYSSEY_PHOTO_BACK=1
+export UA_ODYSSEY_PHOTO_DIR="$GAMEDIR/photos"
 export UA_POINTER=touch
+export UA_POINTER_INITIAL_OFF=1
+export UA_POINTER_MOVE=lstick,dpad
+export UA_POINTER_TOGGLE=y
 export UA_POINTER_BUTTONS=a:left
 
 BINARY="alto.aarch64"
