@@ -27,6 +27,25 @@ The archive contains the launcher, setup helpers, donor Unity 2021.3.45f2 ARM64 
 
 After first-time setup has completed and the game launches successfully, you may remove the GOG installer (about 224 MiB) or the original Steam files (about 294 MiB) from `ashorthike/gamedata/`. Keep a copy on your computer in case the port needs to be reinstalled or repatched. Keep `ashorthike/player/`, which contains the installed game and its save data.
 
+## Custom translations
+
+A tester confirmed that Korean works with the GOG Linux version. Supply
+your own translation CSV.
+
+1. Finish first-time setup and exit the game.
+2. Extract the CSV from the translation ZIP. For Korean, rename
+   `_LANG_Custom.yarn_lines.csv` to `LANG_Korean.yarn_lines.csv`.
+3. Copy it to `ashorthike/player/`, restart the game and select **Korean**
+   in the language menu.
+
+Other translations use `LANG_Name.yarn_lines.csv`. Use letters A–Z, a–z
+and digits for the name.
+
+If you installed an earlier build without translation support, back up
+the entire port folder, including your saves, and run a fresh conversion
+in a clean installation. After that, you can add translations by copying
+the CSV and restarting the game.
+
 ## Steam integration
 
 The specified Steam Linux build has been tested running with the original executable and no running Steam client. The Unity host includes a Steam API stub that answers as a PC without Steam running. Initialization fails ("Steam is not running"), a restart through Steam is declined, and Steam features are unavailable. The stub supplies no user identity, ownership, or DLC. Source: [portmaster-unity/runtime/host/steamstub.c](https://github.com/wild1walker/portmaster-unity/blob/2c02e5b16d94983d487a4ebecb9241661e8ec7c2/runtime/host/steamstub.c).

@@ -85,6 +85,30 @@ if len(level_check) == 1:
 else:
     print('  Graphics settings check not found; the game will reset them at launch.')
 
+# I18n.FindLanguages skips external CSV files on mobile. The host starts in
+# player/, so use "." in place of the desktop Application.dataPath directory.
+language_scan = list(re.finditer(
+    rb'\x28..\x00\x06\x3a\xc8\0\0\0'  # console check
+    rb'\x28..\x00\x0a\x3a\xbe\0\0\0'  # mobile check
+    rb'\x28..\x00\x0a\x2d\x11.{32}'   # editor and desktop paths
+    rb'(?=\x0d\x02\x09\x28..\x00\x0a)',  # store path, Directory.GetFiles
+    assembly, re.DOTALL))
+
+# Resolve the existing "." string in the build's CLI user-string heap.
+metadata = assembly.index(b'BSJB')
+strings_header = assembly.index(b'#US\0', metadata) - 8
+strings_offset, strings_size = struct.unpack_from('<II', assembly, strings_header)
+strings_start = metadata + strings_offset
+dot = assembly.find(b'\x03.\0\0', strings_start, strings_start + strings_size)
+if len(language_scan) == 1 and dot >= 0:
+    start, end = language_scan[0].span()
+    load_dot = b'\x72' + struct.pack('<I', 0x70000000 + dot - strings_start)
+    # Preserve the iterator's branch targets and exception table.
+    assembly[start:end] = load_dot.ljust(end - start, b'\0')
+    print('  Custom languages enabled: player/LANG_Name.yarn_lines.csv')
+else:
+    print('  Custom language scan unavailable for this build.')
+
 # GetButtonName may run before bindings are available. Supply the standard
 # Xbox face labels for those four actions and keep all real binding names.
 method = build['button_name']  # Fat header.
