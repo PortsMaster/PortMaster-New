@@ -1,8 +1,17 @@
+# Dark Reign
+
+**Compatible with [Dark Reign Reconstruction](https://github.com/DragDay7/DarkReign) v0.2.1.**
+
+Dark Reign: The Future of War is Auran's 1997 science-fiction strategy game.
+Command the Imperium or the Freedom Guard in real time: gather resources,
+build bases, and direct your forces across the battlefield. This port also
+supports the Rise of the Shadowhand expansion.
+
 ## Notes
 
-Thanks to [Auran](https://www.auran.com/games/darkreign/drgame.htm) for making an RTS where elevation changes what your units can see.
-
-Source code and issue tracker: [Dark Reign on GitHub](https://github.com/DragDay7/DarkReign).
+Multiplayer works across PortMaster, Windows, and Linux via Local Network
+Discovery or Manual IP. All players must use the same Dark Reign
+Reconstruction version and matching game data.
 
 ## Install
 
@@ -45,10 +54,9 @@ opening the on-screen keyboard.
 
 ## Compile
 
-Use Ubuntu 24.04 on ARM64 and a checkout of the GitHub repository linked
-above. Set `PORT` to the absolute path of the `darkreign/` payload directory
-containing `darkreign.aarch64` and `patches/`, then run the commands below
-from the source checkout. The build targets glibc 2.35 and uses the firmware's
+Use Ubuntu 24.04 on ARM64 and an authorized DarkReign checkout. Set
+`PORT` to the absolute path of the extracted `darkreign` folder, and run from
+the source checkout. The build targets glibc 2.35 and uses the firmware's
 SDL2 and SDL2_mixer shared libraries at runtime.
 
 ### 1. Toolchain and source revision
