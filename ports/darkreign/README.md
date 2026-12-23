@@ -16,8 +16,7 @@ Reconstruction version and matching game data.
 ## Install
 
 Install the English GOG release of [Dark Reign + Expansion](https://www.gog.com/en/game/dark_reign_expansion).
-Copy `dkreign.exe`, `dark/`, `music/`, `TACTICS.CFG`, `LAYOUT.CFG`,
-`default.ldl`, `language.ldl`, `string.ldl`, and `string_e.ldl` from the
+Copy `dkreign.exe`, `TACTICS.CFG`, `dark/`, and `music/` from the
 unmodified installation into `ports/darkreign/gamedata/`. Keep `conf/` and
 `save/` when updating the port.
 
