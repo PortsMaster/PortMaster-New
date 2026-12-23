@@ -245,6 +245,17 @@ elif [ "$CFW_NAME" = "ROCKNIX" ]; then
     # Fixes weird sound on ROCKNIX - thanks bmdhacks!
     ROCKNIX_QUANTUM_SAVE="$(pw-metadata -n settings | grep 'clock.force-quantum' | cut -d"'" -f 4)"
     pw-metadata -n settings 0 clock.force-quantum 960
+elif [ "$CFW_NAME" = "ArchR" ]; then
+    # ArcherOS: same cursor path as ROCKNIX (x11 through XWayland), which
+    # needs desktop GL, so libmali cannot run it.
+    SDL_VIDEODRIVER=x11
+
+    if [ -e /usr/bin/gpudriver ] && [ "$(/usr/bin/gpudriver)" = "libmali" ]; then
+        pm_message "This Port does not support the libMali graphics driver. Switch to Panfrost to continue."
+        sleep 5
+        exit 1
+    fi
+
 elif [ "$CFW_NAME" = "AmberELEC" ]; then
     # THIS IS SO FUCKING DUMB
     CRUSTY_CURSOR_FILE=$GAMEDIR/blank_cursor.bmp
