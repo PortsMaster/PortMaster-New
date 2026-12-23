@@ -22,6 +22,8 @@ handheld.
 
 GRIS runs on Unity 2017.4.40f1's 64-bit Android player (the game was made with 2017.4.10f1, which has no
 64-bit player), with the game's own code on Unity's Mono for 64-bit ARM, which comes with the port.
+GRIS's Steam calls get the answers of a PC where Steam is not running (`ua_host`'s stub:
+[steamstub.c](https://github.com/wild1walker/portmaster-unity/blob/main/runtime/host/steamstub.c)).
 
 ## Setting it up
 
@@ -34,6 +36,24 @@ GRIS runs on Unity 2017.4.40f1's 64-bit Android player (the game was made with 2
 3. When it is done the game starts. The setup uses up the game's folder in `gamedata/` (its files
    are moved into the converted game), and deletes the archives or installers you put there once
    the game is built (`keep_installers=1` in `ports/gris/setup.txt` keeps them).
+
+### Updating from the first release
+
+Three things are fixed since the first release:
+
+- Faraway sounds played at full volume: in the desert, the rock creatures' steps crackled all the time. Now sounds
+  fade with distance.
+- The camera sat too high: when the game starts, Gris's legs and feet were cut off. Now it shows what the PC version
+  shows, and the two logos before the title have their full size.
+- The sound could break up in busy places such as the desert storm and not recover. This one works right after the update.
+
+The first two are in the files the setup makes: a game that was set up before the update keeps working with the old
+sound and camera until the setup runs once more:
+
+1. Update GRIS in PortMaster.
+2. Put the game in `ports/gris/gamedata/` again, as for the first setup.
+3. Delete the file `ports/gris/.setup_done64` and launch GRIS. The setup runs again and asks its questions again;
+   saves and the game's settings stay.
 
 Saves and settings: `ports/gris/data/`. PortMaster's exit hotkey quits. The game's options
 (pointer mode, keys, ...) are in `ports/gris/port.env`; `log.txt` is the last run's log.
@@ -77,8 +97,11 @@ The port is packaged with [portmaster-unity](https://github.com/wild1walker/port
 builds `ua_host`, `tools/asmpatch/build.sh` the setup's asmpatch, and
 `pmunity port new` and `pmunity port package` make the port's base; its setup comes from the `mono-arm64` template.
 The runtime (`ua_host` and the Mono bridge) and the setup's `pmu` (`setup-rs/tools/build_pmu.sh`) are
-portmaster-unity's main at cc4422c2 as it is; the setup's asmpatch and the port's base are from an earlier main
-(e890d6a), the asmpatch with the port's own `gris-aspect` patch (the screen's shape). The setup's screen is the port's own (`pmpatcher`). Hardware video is
+portmaster-unity's main at cc4422c2 with its pull requests 38 (sound markers), 39 (black bars), 41 (PowerVR) and
+44 (sounds fade with distance); `ua_host` also has a change that is not in portmaster-unity yet (after a dropout the
+sounds go on from where they should be by then). The setup's asmpatch and the port's base are from an earlier main
+(e890d6a), the asmpatch with the port's own patches `gris-aspect` (the screen's shape) and `gris-sprite-units` (the
+camera's height and the logos' size with the half-size textures). The setup's screen is the port's own (`pmpatcher`). Hardware video is
 [libpmhwdec](https://github.com/Knifethrower/pmhwdec) at 6462395: `bash build.sh` and `ARCH=armhf bash build.sh`.
 
 ## Licenses
