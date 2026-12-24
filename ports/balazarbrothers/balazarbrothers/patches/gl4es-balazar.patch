@@ -1,0 +1,36 @@
+diff -ru gl4es.orig/src/gl/enable.c gl4es/src/gl/enable.c
+--- a/src/gl/enable.c	2026-12-11 09:54:06.014591700 +0000
++++ b/src/gl/enable.c	2026-12-11 10:02:00.970836330 +0000
+@@ -154,6 +154,11 @@
+         proxy_GOFPE(GL_LINE_SMOOTH, line_smooth, );
+ 
+         proxy_GO(GL_POLYGON_OFFSET_FILL, polyfill_offset);
++        // No line/point polygon offset in GLES: accept and ignore instead of passing an invalid enum to the driver.
++        case GL_POLYGON_OFFSET_LINE:
++        case GL_POLYGON_OFFSET_POINT:
++            noerrorShim();
++            break;
+ 
+         // color logic op
+         proxy_GOFPE(GL_COLOR_LOGIC_OP, color_logic_op, );
+diff -ru gl4es.orig/src/gl/texture_params.c gl4es/src/gl/texture_params.c
+--- a/src/gl/texture_params.c	2026-12-11 09:54:06.021708244 +0000
++++ b/src/gl/texture_params.c	2026-12-11 09:54:06.471593822 +0000
+@@ -349,9 +349,17 @@
+ }
+ 
+ void APIENTRY_GL4ES gl4es_glTexParameterf(GLenum target, GLenum pname, GLfloat param) {
++    // Record by value: the fv path would store a pointer to this stack variable in the display list.
++    if(!glstate->list.pending) {
++        PUSH_IF_COMPILING(glTexParameterf);
++    }
+     gl4es_glTexParameterfv(target, pname, &param);
+ }
+ void APIENTRY_GL4ES gl4es_glTexParameteri(GLenum target, GLenum pname, GLint param) {
++    // Record by value: the fv path would store a pointer to fparam (stack) in the display list.
++    if(!glstate->list.pending) {
++        PUSH_IF_COMPILING(glTexParameteri);
++    }
+     GLfloat fparam = param;
+     gl4es_glTexParameterfv(target, pname, &fparam);
+ }

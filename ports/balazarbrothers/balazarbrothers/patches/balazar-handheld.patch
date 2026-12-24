@@ -1,0 +1,148 @@
+--- BalazarBrothers-1.1/balazar_brothers	2018-12-11 19:32:52.000000000 +0000
++++ BalazarBrothers-1.1/balazar_brothers	2026-12-11 10:31:08.142365342 +0000
+@@ -33,6 +33,11 @@
+ print "* Balazar Brothers * Balazar Brothers lives in %s" % APPDIR
+ sys.path.insert(0, APPDIR)
+ 
++if os.environ.get("BALAZAR_HANDHELD"):
++  # Load extension modules RTLD_GLOBAL: the LD_PRELOADed OmniOSK needs libGL's symbols, which soya brings in.
++  import ctypes
++  sys.setdlopenflags(sys.getdlopenflags() | ctypes.RTLD_GLOBAL)
++
+ import soya, soya.tofu as tofu
+ import balazar_brothers, balazar_brothers.globdef as globdef
+ 
+--- BalazarBrothers-1.1/main_loop.py	2018-12-11 20:53:23.000000000 +0000
++++ BalazarBrothers-1.1/main_loop.py	2026-12-11 08:57:11.957891615 +0000
+@@ -27,6 +27,11 @@
+ def init():
+   if not soya.inited:
+     soya.init(title = "Balazar Brothers", width = globdef.SCREEN_WIDTH, height = globdef.SCREEN_HEIGHT, fullscreen = globdef.FULLSCREEN, sound = 1, sound_reference_distance = 3.0, sound_doppler_factor = 0)
++    if os.environ.get("BALAZAR_HANDHELD"):
++      # Pad input comes from gptokeyb2 as keys; ignore SDL joystick events (SDL_IGNORE) and hide the cursor.
++      import ctypes
++      ctypes.CDLL("libSDL-1.2.so.0").SDL_JoystickEventState(0)
++      soya.cursor_set_visible(0)
+     soya.set_quality(globdef.QUALITY)
+     soya.set_sound_volume(globdef.SOUND_VOLUME)
+     
+--- BalazarBrothers-1.1/controller.py	2007-01-05 12:45:42.000000000 +0000
++++ BalazarBrothers-1.1/controller.py	2026-12-11 12:05:37.036795956 +0000
+@@ -16,6 +16,7 @@
+ # Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ 
+ import os, os.path, random
++import time as _time
+ import cerealizer
+ import soya, soya.tofu as tofu, soya.sdlconst as sdlconst
+ 
+@@ -28,8 +29,12 @@
+     self.jump1_keys       = set([sdlconst.K_LSHIFT, sdlconst.K_LCTRL, sdlconst.K_SPACE, "0", "6"]) # Strings are for joystick buttons.
+     self.jump2_keys       = set([sdlconst.K_RSHIFT, sdlconst.K_RCTRL, sdlconst.K_SPACE, "1", "7"])
+     self.chat_keys        = set([sdlconst.K_KP_ENTER, sdlconst.K_RETURN])
++    if os.environ.get("BALAZAR_HANDHELD"): self.chat_keys = set() # Multiplayer chat entry would swallow the pad's keys.
+     self.quit_keys        = set([sdlconst.K_q, sdlconst.K_ESCAPE, "2"])
+     self.screenshot_keys  = set([sdlconst.K_c])
++    # Handheld: holding R2 (sent as 'r') for a second restarts the level, like the game's own forced fall.
++    self.restart_key      = os.environ.get("BALAZAR_HANDHELD") and sdlconst.K_r
++    self.restart_since    = None
+     
+     self.camera_distance_speed  = 0.0
+     self.camera_angle_speed     = 0.0
+@@ -101,6 +106,7 @@
+             soya.screenshot(screenshot_file)
+             print "* Balazar Brothers * Screenshot saved as %s" % screenshot_file
+             
++          elif self.restart_key and event_key == self.restart_key: self.restart_since = _time.time()
+           elif event_key == sdlconst.K_LEFT:  self.camera_angle_speed    = -0.04; self.nb_camera_keys_pressed += 1.0
+           elif event_key == sdlconst.K_RIGHT: self.camera_angle_speed    =  0.04; self.nb_camera_keys_pressed += 1.0
+           elif event_key == sdlconst.K_UP:    self.camera_distance_speed = -1.20; self.nb_camera_keys_pressed += 1.0
+@@ -114,6 +120,7 @@
+             time.sleep(1.0)
+           
+       elif event_type == sdlconst.KEYUP:
++        if self.restart_key and event_key == self.restart_key: self.restart_since = None
+         if not soya.MAIN_LOOP.entry:
+           if   event_key in self.jump1_keys: soya.MAIN_LOOP.traveling.characters[ 0].events.append("j")
+           if   event_key in self.jump2_keys: soya.MAIN_LOOP.traveling.characters[-1].events.append("j")
+@@ -123,6 +130,11 @@
+           elif event_key == sdlconst.K_UP:    self.camera_distance_speed = 0.0
+           elif event_key == sdlconst.K_DOWN:  self.camera_distance_speed = 0.0
+         
++    if self.restart_since and (_time.time() - self.restart_since > 1.0):
++      self.restart_since = None
++      characters = soya.MAIN_LOOP.traveling.characters
++      if characters and not characters[0].dying: characters[0].die()
++      
+     # Camera control
+     if self.nb_camera_keys_pressed > 2.0:
+       # Reset camera
+--- BalazarBrothers-1.1/gui.py	2018-12-11 19:48:48.000000000 +0000
++++ BalazarBrothers-1.1/gui.py	2026-12-11 08:57:35.064916488 +0000
+@@ -100,11 +100,8 @@
+     checkbox = [_('off'), _('on')]
+     
+     self.menu_h_option = soya.widget.ChoiceList(self.root, [
+-      soya.widget.Choice(_('Resolution'), None, None, ['320x240', '640x480', '800x600', '1024x768', '1152x864', '1280x800', '1280x1024', '1400x1050', '1680x1050']),
+-      soya.widget.Choice(_('Fullscreen'), None, None, checkbox),
+       soya.widget.Choice(_('Graphic quality'), None, None, [_('Low'), _('Medium'), _('High')]),
+       soya.widget.Choice(_('Sound volume'), None, None, ['0', '10', '20', '30', '40', '50', '60', '70', '80', '90', '100']),
+-      soya.widget.ChoiceInput(_('Saved game directory')),
+       soya.widget.Choice(_('Back'), self.back_h_option)
+       ], None, COLOR, HIGHLIGHT, cancel = -1)
+     self.menu_h_option.resize_style = CHOICELIST_RESIZE_STYLE
+@@ -169,24 +166,14 @@
+     self.current_menu.visible = 1
+     
+   def show_h_option(self):
+-    self.menu_h_option.choices[0].value = str(globdef.SCREEN_WIDTH) + 'x' + str(globdef.SCREEN_HEIGHT)
+-    self.menu_h_option.choices[1].value = self.menu_h_option.choices[1].range[globdef.FULLSCREEN]
+-    self.menu_h_option.choices[2].value = self.menu_h_option.choices[2].range[globdef.QUALITY]
+-    #self.menu_h_option.choices[3].value = self.menu_h_option.choices[3].range[globdef.SOUND]
+-    self.menu_h_option.choices[3].value = str(int(round(globdef.SOUND_VOLUME * 100)))
+-    self.menu_h_option.choices[4].value = tofu.SAVED_GAME_DIR
++    self.menu_h_option.choices[0].value = self.menu_h_option.choices[0].range[globdef.QUALITY]
++    self.menu_h_option.choices[1].value = str(int(round(globdef.SOUND_VOLUME * 100)))
+     self.set_current_menu(self.menu_h_option)
+     
+   def back_h_option(self):
+-    resa = self.menu_h_option.choices[0].value
+-    globdef.SCREEN_WIDTH     = int(resa[: resa.find("x")])
+-    globdef.SCREEN_HEIGHT    = int(resa[resa.find("x") + 1:])
+-    globdef.FULLSCREEN       = (self.menu_h_option.choices[1].value == _('on'))
+-    globdef.QUALITY          = self.menu_h_option.choices[2].range.index(self.menu_h_option.choices[2].value)
+-    globdef.SOUND_VOLUME     = int(self.menu_h_option.choices[3].value) / 100.0
+-    tofu.SAVED_GAME_DIR  = self.menu_h_option.choices[4].value
++    globdef.QUALITY          = self.menu_h_option.choices[0].range.index(self.menu_h_option.choices[0].value)
++    globdef.SOUND_VOLUME     = int(self.menu_h_option.choices[1].value) / 100.0
+     soya.set_quality(globdef.QUALITY)
+-    soya.set_video(globdef.SCREEN_WIDTH, globdef.SCREEN_HEIGHT, globdef.FULLSCREEN, 1)
+     soya.set_sound_volume(globdef.SOUND_VOLUME)
+     self.go_back()
+     
+--- BalazarBrothers-1.1/discussion.py	2011-01-12 21:28:25.000000000 +0000
++++ BalazarBrothers-1.1/discussion.py	2026-12-11 10:31:08.140742507 +0000
+@@ -15,12 +15,22 @@
+ # along with this program; if not, write to the Free Software
+ # Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ 
++import os
+ import soya, soya.tofu as tofu, soya.sdlconst as sdlconst, soya._soya, soya.widget as widget, soya.opengl as opengl
+ import balazar_brothers, balazar_brothers.globdef as globdef
+ 
++_BUBBLE_FONT = []
++def bubble_font():
++  # Handheld: the 40x48 default font in a third-of-screen-wide bubble covers half of a 480p screen.
++  if not os.environ.get("BALAZAR_HANDHELD"): return None
++  if not _BUBBLE_FONT:
++    size = max(14, soya.get_screen_height() // 30)
++    _BUBBLE_FONT.append(soya.Font(os.path.join(soya.DATADIR, "FreeSans.ttf"), int(size * 0.83), size))
++  return _BUBBLE_FONT[0]
++
+ class Bubble(widget.Label):
+   def __init__(self, master = None, pos = 0, text = None, color = soya.BLACK):
+-    widget.Label.__init__(self, master, text, color = color)
++    widget.Label.__init__(self, master, text, color = color, font = bubble_font())
+     
+     self.position   = soya.Point()
+     self.discussion = None
