@@ -1,6 +1,6 @@
 # Dark Reign
 
-**Compatible with [Dark Reign Reconstruction](https://github.com/DragDay7/DarkReign) v0.2.3.**
+**Compatible with [Dark Reign Reconstruction](https://github.com/DragDay7/DarkReign) v0.2.4.**
 
 Dark Reign: The Future of War is Auran's 1997 science-fiction strategy game.
 Command the Imperium or the Freedom Guard in real time: gather resources,
