@@ -1,14 +1,22 @@
+# Dark Reign
+
+**Compatible with [Dark Reign Reconstruction](https://github.com/DragDay7/DarkReign) v0.2.6.**
+
+Dark Reign: The Future of War is Auran's 1997 science-fiction strategy game.
+Command the Imperium or the Freedom Guard in real time: gather resources,
+build bases, and direct your forces across the battlefield. This port also
+supports the Rise of the Shadowhand expansion.
+
 ## Notes
 
-Thanks to [Auran](https://www.auran.com/games/darkreign/drgame.htm) for making an RTS where elevation changes what your units can see.
-
-Source code and issue tracker: [Dark Reign on GitHub](https://github.com/DragDay7/DarkReign).
+Multiplayer works across PortMaster, Windows, and Linux via Local Network
+Discovery or Manual IP. All players must use the same Dark Reign
+Reconstruction version and matching game data.
 
 ## Install
 
 Install the English GOG release of [Dark Reign + Expansion](https://www.gog.com/en/game/dark_reign_expansion).
-Copy `dkreign.exe`, `dark/`, `music/`, `TACTICS.CFG`, `LAYOUT.CFG`,
-`default.ldl`, `language.ldl`, `string.ldl`, and `string_e.ldl` from the
+Copy `dkreign.exe`, `TACTICS.CFG`, `dark/`, and `music/` from the
 unmodified installation into `ports/darkreign/gamedata/`. Keep `conf/` and
 `save/` when updating the port.
 
@@ -45,10 +53,9 @@ opening the on-screen keyboard.
 
 ## Compile
 
-Use Ubuntu 24.04 on ARM64 and a checkout of the GitHub repository linked
-above. Set `PORT` to the absolute path of the `darkreign/` payload directory
-containing `darkreign.aarch64` and `patches/`, then run the commands below
-from the source checkout. The build targets glibc 2.35 and uses the firmware's
+Use Ubuntu 24.04 on ARM64 and an authorized DarkReign checkout. Set
+`PORT` to the absolute path of the extracted `darkreign` folder, and run from
+the source checkout. The build targets glibc 2.35 and uses the firmware's
 SDL2 and SDL2_mixer shared libraries at runtime.
 
 ### 1. Toolchain and source revision
@@ -74,19 +81,10 @@ git -C artifacts/dependencies/libsmacker checkout --detach 76094fb9c8e98bd5fac98
 git -C artifacts/dependencies/libsmacker apply "$PORT/patches/libsmacker-bounded-records.patch"
 ```
 
-### 3. ANet
+### 3. Engine and shared libraries
 
-```bash
-ANET="$PWD/artifacts/dependencies"
-curl -fsSL https://kegel.com/anet/anet-0.10.tar.gz -o "$ANET/anet-0.10.tar.gz"
-printf 'e21cb8e30e482214949fbd99a35009e6f87a2a62e9489d07e426ab1509787851  %s\n' \
-    "$ANET/anet-0.10.tar.gz" | sha256sum -c
-mkdir "$ANET/anet"
-tar -xf "$ANET/anet-0.10.tar.gz" -C "$ANET/anet" --strip-components=1
-git apply --directory=artifacts/dependencies/anet "$PORT/patches/anet-0.10-win64-static.patch"
-```
-
-### 4. Engine and shared libraries
+The patched ANet sources are included in the repository under
+`src/re/third_party/anet/`.
 
 ```bash
 cmake -S . -B artifacts/portmaster/build-zig -G Ninja \
@@ -98,7 +96,7 @@ cmake -S . -B artifacts/portmaster/build-zig -G Ninja \
 cmake --build artifacts/portmaster/build-zig --target darkreign-portmaster darkreign-libsmacker darkreign-anet
 ```
 
-### 5. OmniOSK
+### 4. OmniOSK
 
 The helper builds the pinned SDL2 overlay and routes its GLES calls through
 SDL so it does not link to a particular device's driver.
