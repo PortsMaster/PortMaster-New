@@ -16,7 +16,7 @@ This port is (tick one):
 - [ ] A static recompilation built from the player's own copy, on the device or the player's computer (no prebuilt recompiled binary)
 
 - [ ] The package contains no commercial game data, leaked code or console keys
-- [ ] I read [AGENTS.md](../AGENTS.md) "What may be ported" and this port meets it
+- [ ] I read [What may be ported](https://github.com/PortsMaster/PortMaster-New/blob/main/CONTRIBUTING.md#what-may-be-ported) and this port meets it
 
 ## Submission Requirements
 
