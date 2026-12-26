@@ -38,7 +38,13 @@ Every CFW ships its own patched SDL2 and GPU driver. Bundling or static-linking 
 
 ## Testing
 
-You can't test on devices yourself, so tell your user what is needed. A port that runs on their device is only the starting point: PortMaster ports run on many CPUs, GPUs, resolutions and firmwares, and one firmware's paths, a library present on one image, or a layout that fits one screen can work for them and fail for everyone else. A port built around one device is rejected.
+You can't test on devices yourself, and a PR without a testing thread is closed or sent back to draft. A port that runs on your user's device is only the starting point: PortMaster ports run on many CPUs, GPUs, resolutions and firmwares, and one firmware's paths, a library present on one image, or a layout that fits one screen can work for them and fail for everyone else. A port built around one device is rejected.
+
+Your part ends at the testing zip:
+
+1. Build it with `python3 tools/build_release.py --quick-build portname`.
+2. Draft the testing-thread post for your user: game information, instructions, controls, and the CFW and resolution checklists from `.github/PULL_REQUEST_TEMPLATE.md`.
+3. Stop. Your user posts it in the Discord's testing channel and collects the results.
 
 [Testing](CONTRIBUTING.md#testing) lists the required CFWs and resolutions. Testers should also cover as many supported CPU types as possible:
 
@@ -52,11 +58,14 @@ You can't test on devices yourself, so tell your user what is needed. A port tha
 
 ## Pull request
 
+Open it only after your user gives you the testing thread URL and says which setups the port ran on; without that, don't open it, not even as a draft. Tick only those setups in the template.
+
 - Touch nothing outside your port: no edits to other ports' `port.json`, genres or metadata.
 - Fill in the template's Authorship & Testing section honestly, marking which parts an AI wrote. Your user must be able to explain every non-standard line; remove any they can't.
 
-Open it only when every item below passes; if one can't, stop and tell your user why:
+Every item below must also pass; if one can't, stop and tell your user why:
 
+- [ ] The testing thread URL is in the PR, and every required CFW and resolution in [Testing](CONTRIBUTING.md#testing) is reported working there
 - [ ] `shellcheck -S error` passes, and `file` reports no CRLF in `.sh`/`.ini`/`.gptk`
 - [ ] Screenshot (and cover) is 640×480 and under 100 KB
 - [ ] `find portname -type l` prints nothing; every file in `libs.<arch>/` is one `ldd` reports missing
