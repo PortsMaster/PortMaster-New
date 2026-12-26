@@ -12,12 +12,17 @@ Check this before you start, not before you submit. A port that breaks any of th
 - While the game is sold, fill `port.json`'s `store` field, and the port must work with the version the store sells today.
 - No workarounds for DRM, licence checks or encryption, and no console keys.
 
+**Steam**
+- A port may run the player's Steam files when the game starts without the Steam client (test: a PC without Steam installed), or through a stub that answers as a PC without Steam does: init fails with "Steam is not running", restart-through-Steam is declined, feature calls (achievements, leaderboards, cloud) return nothing. Disclose the stub in the README and ship or link its source. If the game is also sold DRM-free (e.g. GOG), name that store first.
+- Never: removing SteamStub or CEG (e.g. Steamless), Goldberg or any other Steam emulator, a stub that reports Steam as running, patching ownership, subscription or DLC checks, patching the game so it no longer quits without Steam, faking a logged-in user, or unlocking content.
+
 **Where the code comes from**
 - Accepted: open-source games and engines, games whose owner released the source, and clean-room reimplementations written without the original code (e.g. OpenMW).
 - Static recompilations: only when the player's own copy is translated on the device, or, if that isn't possible, on the player's computer with clear steps in the README. Never ship a prebuilt recompiled binary: it contains the game's translated code.
 - Decompilations: only vetted ones, meaning public for years, known authors, never taken down by the rights holder, and the decomp team is OK with the port (e.g. Ship of Harkinian, LEGO Island). Build from the decomp team's own code and credit them.
 - Not accepted: new or unvetted decompilations, AI-generated decomps or recomps, ports made by running someone else's decomp or recomp through an AI, and anything built from leaked source code or leaked builds.
 - Original games may share mechanics and genre with another game, but not its name, logo, characters, art, music, sound or interface. "Inspired by <game>" is the only allowed mention.
+- When building on another porter's work, keep their credit.
 
 **Which repo**
 - Decomps, and ports of Nintendo, Capcom or other actively marketed brands, recently delisted games, or anything the crew can't agree on, go to multiverse: fork [PortMaster-MV-New](https://github.com/PortsMaster-MV/PortMaster-MV-New) instead of this repo. The crew decides, not the porter.
@@ -38,6 +43,7 @@ AI assistants are fine for porting, explaining an error or drafting a README sec
 - Read every line of your own script. If you can't say why a block exists, delete it and see if the port still works. Most merged ports are short.
 - If your script is several times longer than a comparable merged port without a game-specific reason, the AI has probably invented problems that don't exist on this platform.
 - Say in the PR template's Authorship & Testing section which parts an AI wrote. It's not a black mark; it tells reviewers how much to walk you through, and usually means a faster review.
+- Answer reviewers in your own words, not by pasting your AI assistant's replies.
 - Don't submit AI-generated decomps or recomps, or someone else's decomp or recomp run through an AI.
 - Not sure a part of your script is needed? Ask in compile-help before submitting, not after the review flags it.
 
