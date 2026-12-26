@@ -1,6 +1,6 @@
 # Dark Reign
 
-**Compatible with [Dark Reign Reconstruction](https://github.com/DragDay7/DarkReign) v0.2.5.**
+**Compatible with [Dark Reign Reconstruction](https://github.com/DragDay7/DarkReign) v0.2.6.**
 
 Dark Reign: The Future of War is Auran's 1997 science-fiction strategy game.
 Command the Imperium or the Freedom Guard in real time: gather resources,
@@ -81,19 +81,10 @@ git -C artifacts/dependencies/libsmacker checkout --detach 76094fb9c8e98bd5fac98
 git -C artifacts/dependencies/libsmacker apply "$PORT/patches/libsmacker-bounded-records.patch"
 ```
 
-### 3. ANet
+### 3. Engine and shared libraries
 
-```bash
-ANET="$PWD/artifacts/dependencies"
-curl -fsSL https://kegel.com/anet/anet-0.10.tar.gz -o "$ANET/anet-0.10.tar.gz"
-printf 'e21cb8e30e482214949fbd99a35009e6f87a2a62e9489d07e426ab1509787851  %s\n' \
-    "$ANET/anet-0.10.tar.gz" | sha256sum -c
-mkdir "$ANET/anet"
-tar -xf "$ANET/anet-0.10.tar.gz" -C "$ANET/anet" --strip-components=1
-git apply --directory=artifacts/dependencies/anet "$PORT/patches/anet-0.10-win64-static.patch"
-```
-
-### 4. Engine and shared libraries
+The patched ANet sources are included in the repository under
+`src/re/third_party/anet/`.
 
 ```bash
 cmake -S . -B artifacts/portmaster/build-zig -G Ninja \
@@ -105,7 +96,7 @@ cmake -S . -B artifacts/portmaster/build-zig -G Ninja \
 cmake --build artifacts/portmaster/build-zig --target darkreign-portmaster darkreign-libsmacker darkreign-anet
 ```
 
-### 5. OmniOSK
+### 4. OmniOSK
 
 The helper builds the pinned SDL2 overlay and routes its GLES calls through
 SDL so it does not link to a particular device's driver.
