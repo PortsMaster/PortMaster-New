@@ -1,0 +1,300 @@
+diff --git a/gamepad-picker.c b/gamepad-picker.c
+index 7faccde..71d258c 100644
+--- a/gamepad-picker.c
++++ b/gamepad-picker.c
+@@ -302,10 +302,19 @@ static Uint8 mul8(Uint8 a, float f) {
+ 
+ /* ---------- layout ---------- */
+ 
++typedef struct {
++    const char *name;
++    char **values;
++    int count;
++    int selected;
++} Setting;
++
+ typedef struct {
+     int W, H;
+     int n;
+     char **labels;
++    Setting *settings;
++    int settings_count;
+     Face body, sel, small, key;
+     Lines *lines;
+     int *row_y, *row_h;
+@@ -355,7 +364,8 @@ static void ui_layout(Ui *u) {
+ 
+     int div_gap = (int)roundf(B * 0.95f);
+     int footer_h = (int)roundf(B * 1.5f);
+-    int fixed = (int)(2 * u->pad) + div_gap + footer_h;
++    int heading_h = u->settings ? (int)roundf(B * 1.85f) : 0;
++    int fixed = (int)(2 * u->pad) + heading_h + div_gap + footer_h;
+     int max_h = (int)(u->H * 0.88f);
+ 
+     u->content_h = ui_rows(u, inner - 2 * u->row_inset);
+@@ -373,7 +383,7 @@ static void ui_layout(Ui *u) {
+     u->card_h = fixed + u->view_h;
+     u->card_x = (u->W - u->card_w) / 2;
+     u->card_y = (u->H - u->card_h) / 2;
+-    u->list_y = (int)u->pad;
++    u->list_y = (int)u->pad + heading_h;
+     u->footer_y = u->list_y + u->view_h + div_gap;
+ 
+     float rad = B * 0.9f;
+@@ -474,6 +484,12 @@ static void ui_draw(Ui *u, float appear, int scroll, int selected) {
+     int px = cx + (int)u->pad;
+     int inner = u->card_w - 2 * (int)u->pad;
+ 
++    if (u->settings) {
++        const char *title = "Launch options";
++        draw_text(&u->sel, title, (int)strlen(title), px + u->row_inset,
++            cy + (int)u->pad, COL_TITLE, A);
++    }
++
+     /* list: one rounded row per choice, the selected one tinted with the accent */
+     int vy = cy + u->list_y;
+     SDL_Rect clip = {px, vy, inner + (int)u->pad / 2, u->view_h};
+@@ -483,13 +499,29 @@ static void ui_draw(Ui *u, float appear, int scroll, int selected) {
+         if (ry + u->row_h[i] < vy) continue;
+         if (ry > vy + u->view_h) break;
+         int sel = i == selected;
+-        if (sel) {
+-            blit(u->t_row[i], px, ry, COL_ACCENT, mul8(A, 0.18f));
++        int launch = u->settings && i == u->settings_count;
++        if (sel || launch) {
++            blit(u->t_row[i], px, ry, COL_ACCENT, mul8(A, launch ? (sel ? 0.85f : 0.35f) : 0.18f));
+         }
+-        Face *f = sel ? &u->sel : &u->body;
+-        for (int l = 0; l < u->lines[i].n; l++) {
+-            draw_text(f, u->lines[i].v[l].s, u->lines[i].v[l].len, px + u->row_inset,
+-                ry + u->row_pad + l * u->line_h, sel ? COL_TITLE : COL_BODY, A);
++        Face *f = sel || launch ? &u->sel : &u->body;
++        if (launch) {
++            const char *label = u->labels[i];
++            float label_w = text_width(f, label, (int)strlen(label));
++            draw_text(f, label, (int)strlen(label), px + (inner - label_w) / 2,
++                ry + u->row_pad, COL_TITLE, A);
++        } else {
++            for (int l = 0; l < u->lines[i].n; l++) {
++                draw_text(f, u->lines[i].v[l].s, u->lines[i].v[l].len, px + u->row_inset,
++                    ry + u->row_pad + l * u->line_h, sel ? COL_TITLE : COL_BODY, A);
++            }
++            if (u->settings) {
++                const Setting *row = &u->settings[i];
++                char value[128];
++                snprintf(value, sizeof(value), "%s%s%s", sel ? "<  " : "", row->values[row->selected], sel ? "  >" : "");
++                float value_w = text_width(&u->body, value, (int)strlen(value));
++                draw_text(&u->body, value, (int)strlen(value), px + inner - u->row_inset - value_w,
++                    ry + u->row_pad, sel ? COL_TITLE : COL_BODY, A);
++            }
+         }
+     }
+     SDL_RenderSetClipRect(R, NULL);
+@@ -522,19 +554,36 @@ static void ui_draw(Ui *u, float appear, int scroll, int selected) {
+     int fline = (int)roundf(u->B * 1.5f);
+     float right = px + inner;
+     right = draw_chip(u, "B", "Back", right, fy, fline, A) - u->B * 1.1f;
+-    draw_chip(u, "A", "Select", right, fy, fline, A);
+-    const char *hint = "\xE2\x86\x91\xE2\x86\x93 Choose";
++    draw_chip(u, "A", u->settings ? (selected == u->settings_count ? "Launch" : "Change") : "Select", right, fy, fline, A);
++    const char *hint = u->settings ? "\xE2\x86\x91\xE2\x86\x93 Move  \xE2\x86\x90\xE2\x86\x92 Change" : "\xE2\x86\x91\xE2\x86\x93 Choose";
+     draw_text(&u->small, hint, (int)strlen(hint), px, fy + (fline - u->small.line) / 2, COL_MUTED, mul8(A, 0.85f));
+ }
+ 
++/* ---------- settings selector ---------- */
++
++static int cycle_setting(Ui *u, int selected, int direction) {
++    if (!u->settings || selected >= u->settings_count) return 0;
++    Setting *row = &u->settings[selected];
++    row->selected = (row->selected + direction + row->count) % row->count;
++    return 1;
++}
++
+ /* ---------- main ---------- */
+ 
+ int main(int argc, char *argv[]) {
+     const char *snapshot = NULL;
+     int snap_w = 640, snap_h = 480, snap_sel = 0;
+     int first = 1;
++    int settings_mode = 0;
++    const char *settings_defaults = NULL;
+     while (first < argc) {
+-        if (!strcmp(argv[first], "--snapshot") && first + 1 < argc) {
++        if (!strcmp(argv[first], "--settings")) {
++            settings_mode = 1;
++            first++;
++        } else if (!strcmp(argv[first], "--defaults") && first + 1 < argc) {
++            settings_defaults = argv[first + 1];
++            first += 2;
++        } else if (!strcmp(argv[first], "--snapshot") && first + 1 < argc) {
+             snapshot = argv[first + 1];
+             first += 2;
+         } else if (!strcmp(argv[first], "--size") && first + 1 < argc) {
+@@ -553,19 +602,54 @@ int main(int argc, char *argv[]) {
+         return 2;
+     }
+ 
+-    int choice_count = argc - first;
++    int setting_count = settings_mode ? argc - first : 0;
++    int choice_count = argc - first + settings_mode;
+     char **labels = malloc(choice_count * sizeof(char *));
+     char **commands = malloc(choice_count * sizeof(char *));
+-    for (int i = 0; i < choice_count; i++) {
+-        char *arg = argv[first + i];
+-        char *pipe = strchr(arg, '|');
+-        if (pipe) {
+-            *pipe = '\0';
++    Setting *settings = settings_mode ? calloc(setting_count, sizeof(Setting)) : NULL;
++    if (settings_mode) {
++        for (int i = 0; i < setting_count; i++) {
++            char *arg = argv[first + i];
++            char *pipe = strchr(arg, '|');
++            if (!pipe) return 2;
++            *pipe++ = '\0';
+             labels[i] = arg;
+-            commands[i] = pipe + 1;
+-        } else {
+-            labels[i] = arg;
+-            commands[i] = arg;
++            settings[i].name = arg;
++            int count = 1;
++            for (const char *c = pipe; *c; c++) if (*c == '|') count++;
++            if (count < 2) return 2;
++            settings[i].values = calloc(count, sizeof(char *));
++            settings[i].count = count;
++            for (int n = 0; n < count; n++) {
++                settings[i].values[n] = pipe;
++                char *next = strchr(pipe, '|');
++                if (next) *next++ = '\0';
++                pipe = next;
++            }
++        }
++        if (settings_defaults) {
++            const char *next = settings_defaults;
++            for (int i = 0; i < setting_count && *next; i++) {
++                char *end;
++                long index = strtol(next, &end, 10);
++                if (end == next || (*end && *end != ',')) break;
++                if (index >= 0 && index < settings[i].count) settings[i].selected = (int)index;
++                next = *end == ',' ? end + 1 : end;
++            }
++        }
++        labels[setting_count] = "Launch Game";
++    } else {
++        for (int i = 0; i < choice_count; i++) {
++            char *arg = argv[first + i];
++            char *pipe = strchr(arg, '|');
++            if (pipe) {
++                *pipe = '\0';
++                labels[i] = arg;
++                commands[i] = pipe + 1;
++            } else {
++                labels[i] = arg;
++                commands[i] = arg;
++            }
+         }
+     }
+ 
+@@ -573,6 +657,8 @@ int main(int argc, char *argv[]) {
+     memset(&u, 0, sizeof(u));
+     u.n = choice_count;
+     u.labels = labels;
++    u.settings = settings;
++    u.settings_count = setting_count;
+     u.lines = calloc(choice_count, sizeof(Lines));
+     u.row_y = calloc(choice_count, sizeof(int));
+     u.row_h = calloc(choice_count, sizeof(int));
+@@ -652,9 +738,10 @@ int main(int argc, char *argv[]) {
+         }
+     }
+ 
+-    int selected = 0;
++    int selected = settings_mode ? setting_count : 0;
+     int scroll = 0;
+     int axis_neutral = 1;
++    int horizontal_neutral = 1;
+     int running = 1;
+     int accepted = 0;
+     int dirty = 1;
+@@ -674,9 +761,15 @@ int main(int argc, char *argv[]) {
+                         selected = (selected - 1 + choice_count) % choice_count;
+                     } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
+                         selected = (selected + 1) % choice_count;
++                    } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
++                        cycle_setting(&u, selected, -1);
++                    } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
++                        cycle_setting(&u, selected, 1);
+                     } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A) {
+-                        accepted = 1;
+-                        running = 0;
++                        if (!cycle_setting(&u, selected, 1)) {
++                            accepted = 1;
++                            running = 0;
++                        }
+                     } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B) {
+                         running = 0;
+                     }
+@@ -694,6 +787,17 @@ int main(int argc, char *argv[]) {
+                             axis_neutral = 1;
+                         }
+                         dirty = 1;
++                    } else if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
++                        if (horizontal_neutral && event.caxis.value < -AXIS_THRESHOLD) {
++                            cycle_setting(&u, selected, -1);
++                            horizontal_neutral = 0;
++                        } else if (horizontal_neutral && event.caxis.value > AXIS_THRESHOLD) {
++                            cycle_setting(&u, selected, 1);
++                            horizontal_neutral = 0;
++                        } else if (event.caxis.value > -AXIS_THRESHOLD && event.caxis.value < AXIS_THRESHOLD) {
++                            horizontal_neutral = 1;
++                        }
++                        dirty = 1;
+                     }
+                     break;
+                 case SDL_KEYDOWN:
+@@ -701,9 +805,15 @@ int main(int argc, char *argv[]) {
+                         selected = (selected - 1 + choice_count) % choice_count;
+                     } else if (event.key.keysym.sym == SDLK_DOWN) {
+                         selected = (selected + 1) % choice_count;
++                    } else if (event.key.keysym.sym == SDLK_LEFT) {
++                        cycle_setting(&u, selected, -1);
++                    } else if (event.key.keysym.sym == SDLK_RIGHT) {
++                        cycle_setting(&u, selected, 1);
+                     } else if (event.key.keysym.sym == SDLK_RETURN || event.key.keysym.sym == SDLK_SPACE) {
+-                        accepted = 1;
+-                        running = 0;
++                        if (!cycle_setting(&u, selected, 1)) {
++                            accepted = 1;
++                            running = 0;
++                        }
+                     } else if (event.key.keysym.sym == SDLK_ESCAPE) {
+                         running = 0;
+                     }
+@@ -741,16 +851,20 @@ int main(int argc, char *argv[]) {
+     SDL_Quit();
+ 
+     if (accepted) {
+-        printf("%s\n", commands[selected]);
+-        if (output_path) {
+-            FILE *out = fopen(output_path, "w");
+-            if (out) {
+-                fprintf(out, "%s\n", commands[selected]);
+-                fclose(out);
++        FILE *out = output_path ? fopen(output_path, "w") : NULL;
++        if (settings_mode) {
++            for (int i = 0; i < setting_count; i++) {
++                printf("%d%c", settings[i].selected, i == setting_count - 1 ? '\n' : ' ');
++                if (out) fprintf(out, "%d%c", settings[i].selected, i == setting_count - 1 ? '\n' : ' ');
+             }
++        } else {
++            printf("%s\n", commands[selected]);
++            if (out) fprintf(out, "%s\n", commands[selected]);
+         }
++        if (out) fclose(out);
+     }
+-
++    for (int i = 0; i < setting_count; i++) free(settings[i].values);
++    free(settings);
+     free(labels);
+     free(commands);
+     free(u.lines);
