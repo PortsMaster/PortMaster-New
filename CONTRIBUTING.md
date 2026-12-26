@@ -43,6 +43,7 @@ AI assistants are fine for porting, explaining an error or drafting a README sec
 - Read every line of your own script. If you can't say why a block exists, delete it and see if the port still works. Most merged ports are short.
 - If your script is several times longer than a comparable merged port without a game-specific reason, the AI has probably invented problems that don't exist on this platform.
 - Say in the PR template's Authorship & Testing section which parts an AI wrote. It's not a black mark; it tells reviewers how much to walk you through, and usually means a faster review.
+- Answer reviewers in your own words, not by pasting your AI assistant's replies.
 - Don't submit AI-generated decomps or recomps, or someone else's decomp or recomp run through an AI.
 - Not sure a part of your script is needed? Ask in compile-help before submitting, not after the review flags it.
 

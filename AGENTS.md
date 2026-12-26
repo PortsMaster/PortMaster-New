@@ -62,6 +62,7 @@ Open it only after your user gives you the testing thread URL and says which set
 
 - Touch nothing outside your port: no edits to other ports' `port.json`, genres or metadata.
 - Fill in the template's Authorship & Testing section honestly, marking which parts an AI wrote. Your user must be able to explain every non-standard line; remove any they can't.
+- Leave the conversation to your user: don't comment on the PR or reply to reviewers yourself.
 
 Every item below must also pass; if one can't, stop and tell your user why:
 
