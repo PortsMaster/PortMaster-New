@@ -2,13 +2,13 @@
 
 Thanks to [Nexile](https://nexile.se/) for creating Jump King, a one-button precision platformer where every charged jump and every landing has to be earned.
 
-Download and copy the GOG DRM free version 1.06 of the game into the ports gamedata folder
+## Installation
 
-Steam copies are **not** supported: only the DRM-free GOG build is supported.
+1. Get the DRM-free GOG version of Jump King.
+2. Copy the game files into the port's `gamedata` folder.
+3. Launch the port. The first launch patches the executable and converts the textures to ASTC, so it takes a while.
 
-**Use a spare copy of your GOG folder.** The first launch converts the textures in `Content/` to ASTC in place, so point the port at a copy rather than your only copy of the game.
-
-The port's own scripts, patches and stubs are covered by `licenses/LICENSE-port.txt`; bundled third-party components keep their own licenses in `licenses/`.
+Steam copies are **not** supported, only the DRM-free GOG build.
 
 ## Controls
 
@@ -18,13 +18,17 @@ The port's own scripts, patches and stubs are covered by `licenses/LICENSE-port.
 | A | Jump |
 | Start | Pause |
 
+## Saves
+
+Saves are kept in `gamedata/Content/Saves` and `gamedata/Content/SavesPerma`. Back them up before replacing or reinstalling the game files.
+
 ## Compile
 
-The game itself is proprietary and is not included. The port expects a clean GOG Jump King 1.06 install. Run the commands below from the port checkout root.
+The game itself is proprietary and is not included. Run the commands below from the port checkout root.
 
 ### MonoGame DesktopGL 3.8.0.1641
 
-Source: the `MonoGame.Framework.DesktopGL` 3.8.0.1641 NuGet package at <https://www.nuget.org/packages/MonoGame.Framework.DesktopGL/3.8.0.1641>. Copy `lib/netstandard2.0/MonoGame.Framework.dll` from it to `dlls/`.
+Source: the [`MonoGame.Framework.DesktopGL` 3.8.0.1641 NuGet package](https://www.nuget.org/packages/MonoGame.Framework.DesktopGL/3.8.0.1641). Copy `lib/netstandard2.0/MonoGame.Framework.dll` from it to `dlls/`.
 
 ```bash
 curl -L -o monogame.nupkg \
@@ -50,14 +54,14 @@ make -j"$(nproc)"
 
 ### ASTC texture helper
 
-Source: this port's `patches/jk_astc_patch.c` (and `tools/astcenc`, built from astc-encoder 3.3 below). Copy the compiled helper into `tools/`.
+Source: this port's `patches/jk_astc_patch.c`. Copy the compiled helper into `tools/`.
 
 ```bash
 aarch64-linux-gnu-gcc -O2 -o jk_astc_patch patches/jk_astc_patch.c
 cp jk_astc_patch tools/
 ```
 
-The helper uses an `astcenc` 3.3.0 binary built from the ARM astc-encoder release at <https://github.com/ARM-software/astc-encoder> (tag `3.3`). Copy the built `astcenc` into `tools/`.
+The helper uses an `astcenc` binary built from [ARM astc-encoder](https://github.com/ARM-software/astc-encoder) (tag `3.3`). Copy the built `astcenc` into `tools/`.
 
 ```bash
 git clone https://github.com/ARM-software/astc-encoder.git
@@ -83,24 +87,24 @@ First-launch setup copies `tools/Mask.xnb` into the player's `Content/shaders/` 
 
 ### Executable patch
 
-Source: this port's `patches/JumpKing.mm.cs` and `patches/JumpKing.mm.csproj`. The executable patch is a MonoMod patch assembly, `patches/JumpKing.mm.dll`. It adds the entity lookup cache, throttles the ambience scan, and disables the optional GOG Galaxy integration (achievements and stats), so the Galaxy DLLs are never loaded.
+Source: this port's `patches/JumpKing.mm.cs` and `patches/JumpKing.mm.csproj`, built into the MonoMod patch assembly `patches/JumpKing.mm.dll`. It adds an entity lookup cache, throttles the ambience scan, and disables the optional GOG Galaxy integration (achievements and stats) so the Galaxy DLLs are never loaded.
 
-On first launch the port weaves the patch into a copy of the player's own `JumpKing.exe` with the bundled `monomod/MonoMod.exe` (run on the PortMaster Mono runtime) and checks the copy for the `MonoModAdded` marker. It then converts the textures, and only after both succeed replaces `JumpKing.exe` with the patched copy. A failed setup never modifies the original executable. Only the patch assembly is shipped; the game executable is always built from the user's own GOG files.
+On first launch the port weaves the patch into a copy of the player's own `JumpKing.exe` with the bundled `monomod/MonoMod.exe` (run on the PortMaster Mono runtime) and checks the copy for the `MonoModAdded` marker. It then converts the textures, and only after both succeed replaces `JumpKing.exe` with the patched copy. A failed setup never modifies the original executable. Only the patch assembly is shipped; the game executable is always built from the user's own files.
 
-To rebuild the patch assembly, put a clean GOG `JumpKing.exe` in `gamedata/`, then run from the port checkout root:
+To rebuild the patch assembly, put a clean `JumpKing.exe` in `gamedata/`, then run:
 
 ```bash
 dotnet build patches/JumpKing.mm.csproj -c Release
 cp patches/bin/Release/JumpKing.mm.dll patches/JumpKing.mm.dll
 ```
 
-The `monomod/` folder contains unmodified MonoMod 22.5.1.1 release binaries with their Mono.Cecil 0.11.4 and 0Harmony 1.2.0.1 dependencies, all MIT licensed; see `licenses/LICENSE-MonoMod.txt`, `licenses/LICENSE-Mono.Cecil.txt` and `licenses/LICENSE-Harmony.txt`.
+The `monomod/` folder contains unmodified MonoMod 22.5.1.1 release binaries with their Mono.Cecil 0.11.4 and 0Harmony 1.2.0.1 dependencies, all MIT licensed. See `licenses/LICENSE-MonoMod.txt`, `licenses/LICENSE-Mono.Cecil.txt` and `licenses/LICENSE-Harmony.txt`.
 
 ### Stub DLLs
 
-`dlls/SlimDX.dll` and `dlls/System.Windows.Forms.dll` are small headless stubs written for this port. Their sources are `patches/SlimDX.stub.cs` and `patches/System.Windows.Forms.stub.cs`: DirectInput reports no devices, and message boxes are logged to stderr instead of opening a window. `patches/slimdx.pub.snk` and `patches/ms.pub.snk` contain only the public keys of the shipped assemblies, so a rebuild keeps the same strong-name identity (delay signing only; no private key is needed).
+`dlls/SlimDX.dll` and `dlls/System.Windows.Forms.dll` are small headless stubs written for this port. Their sources are `patches/SlimDX.stub.cs` and `patches/System.Windows.Forms.stub.cs`: DirectInput reports no devices, and message boxes are logged to stderr instead of opening a window. `patches/slimdx.pub.snk` and `patches/ms.pub.snk` contain only the public keys of the shipped assemblies, so a rebuild keeps the same strong-name identity (delay signing only, no private key needed).
 
-With a .NET SDK and Mono 4.5 reference assemblies (for example the PortMaster Mono runtime mounted at `~/mono`), run from the port checkout root:
+With a .NET SDK and Mono 4.5 reference assemblies (for example the PortMaster Mono runtime mounted at `~/mono`), run:
 
 ```bash
 chmod +x patches/build-stubs.sh
@@ -108,7 +112,3 @@ MONODIR="$HOME/mono" patches/build-stubs.sh
 ```
 
 `MONOREF`, `CSCDLL` and `DOTNET` can be set if your Mono references or Roslyn compiler are elsewhere.
-
-## Saves
-
-Saves are kept in `gamedata/Content/Saves` and `gamedata/Content/SavesPerma`. Back them up before replacing or reinstalling the game files.
