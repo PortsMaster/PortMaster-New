@@ -67,8 +67,11 @@ Every item below must also pass; if one can't, stop and tell your user why:
 
 - [ ] The testing thread URL is in the PR, and every required CFW and resolution in [Testing](CONTRIBUTING.md#testing) is reported working there
 - [ ] `shellcheck -S error` passes, and `file` reports no CRLF in `.sh`/`.ini`/`.gptk`
+- [ ] The script keeps the standard header, starts `$GPTOKEYB2`, ends with `pm_finish`, and has no `SDL_VIDEODRIVER`/`SDL_AUDIODRIVER`, `export LD_PRELOAD`, `CFW_NAME`/`DEVICE_NAME` branch or `sudo`
 - [ ] Screenshot (and cover) is 640×480 and under 100 KB
-- [ ] `find portname -type l` prints nothing; every file in `libs.<arch>/` is one `ldd` reports missing
-- [ ] `gameinfo.xml` `path` and `image` point at real files
+- [ ] `find portname -type l` prints nothing
+- [ ] Every file in `libs.<arch>/` is one the binary needs (`readelf -d`), and none is SDL2, a core system lib or a graphics driver
+- [ ] `port.json` `store` is a list of `{name, gameurl, developerurl}` objects, and every `runtime` entry is a key in `runtimes/runtimes.json`
+- [ ] `gameinfo.xml` `path` is `./Port Name.sh` and `image` is `./portname/screenshot.png` (or the cover)
 - [ ] No file over 90 MB, no nested duplicate folders, no `.gitkeep`
 - [ ] The `.sh` and port-dir names are not used by any other port
