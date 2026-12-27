@@ -1,0 +1,30 @@
+# The Messenger: ASTC textures (sourced by patchscript before the conversion).
+# The game's textures are uncompressed (about 970 MB of RGBA32/RGB24 over all its scenes), which a
+# 1 GB handheld cannot hold a big scene of. The textures step makes them ASTC 4x4 (a quarter of the
+# memory, slightly different pixels, a much longer setup). setup.txt's "textures" picks it:
+#   auto (default): ASTC on handhelds with 1 GB of RAM or less, the original textures on bigger ones
+#   astc: ASTC on every handheld       off: never
+# Not every texture: sprite strips and textures less than 64 pixels on their short side stay as
+# they are (textures.min_convert), and so do the 168 bigger ones ASTC 4x4 changed most (more than
+# 8 % of their texels by over 8 levels, measured against the originals: textures.exact_names, the
+# player's sprites, the bosses' effects, the final battle's crowd..., and the title screen's logo, Titlesreen_LogoTitle). The rest, backgrounds, tile
+# sets and large sheets, are three quarters of the memory and change least.
+# Textures the palette-swap shaders (Sprites/*_PaletteSwap*, Tileset/8Bit_Masked_PaletteSwap,
+# UI/PaletteSwap...) read always stay as they are (convert.json: textures.exact_shaders): those
+# shaders look a sprite's colour up in a table, and ASTC's changed colours would pick wrong ones.
+# The choice is kept in the setup's work folder, so a setup that is stopped and goes on keeps it.
+tex_choice=$(cat "$W/textures.choice" 2>/dev/null)
+if [ -z "$tex_choice" ]; then
+  tex_choice=$(sed -n 's/^[[:space:]]*textures[[:space:]]*=[[:space:]]*\([a-z]*\).*/\1/p' "$GAMEDIR/setup.txt" 2>/dev/null | tail -1)
+  case "$tex_choice" in auto|astc|off) ;; *) tex_choice=auto;; esac
+  if [ "$tex_choice" = auto ]; then
+    mem=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo 2>/dev/null)
+    if [ "${mem:-0}" -gt 0 ] && [ "${mem:-0}" -le 1024 ]; then tex_choice=astc; else tex_choice=off; fi
+    echo "textures: auto, $mem MB of RAM: $tex_choice"
+  fi
+  echo "$tex_choice" > "$W/textures.choice" || nowrite "the setup's textures choice"
+fi
+echo "textures: $tex_choice (setup.txt: textures=auto|astc|off)"
+# off: the step converts no file (its files pattern matches none)
+[ "$tex_choice" = off ] && CONVERT_SET+=(--set 'textures.files=^$')
+:
