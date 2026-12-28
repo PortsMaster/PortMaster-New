@@ -35,6 +35,7 @@ export UA_GL_MEMO=0
 export UA_PAD_NAME="Microsoft X-Box 360 pad"
 export UA_ODYSSEY_PHOTO_BACK=1
 export UA_ODYSSEY_PHOTO_DIR="$GAMEDIR/photos"
+export UA_ODYSSEY_WINGSUIT_KEY=b
 export UA_POINTER=touch
 export UA_POINTER_INITIAL_OFF=1
 export UA_POINTER_MOVE=lstick,dpad
