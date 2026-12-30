@@ -21,6 +21,7 @@ The first launch asks for the language (English, Español, Italiano, Français, 
 | B / L2 | Swap the next orb; back |
 | Y | Fire the Nova orb (when it's ready) |
 | X (hold) | Precise aim |
+| X (tap) | Use the equipped capsule (Journey) |
 | Select | Aim guide on / off (Relaxed) |
 | L1 + R1 · L3 / R3 | Center the crosshair |
 | Start / Menu | Pause |
@@ -28,9 +29,20 @@ The first launch asks for the language (English, Español, Italiano, Français, 
 
 Everything can be played with the D-Pad alone.
 
+## Journey supplies
+
+Browse six shop tabs with L1/R1. X opens capsules and Y cycles through cores with powers.
+Press A to review a purchase. Adjust capsule quantity with left/right, up to three in stock per type.
+Press A again to pay or B to cancel. Owned items equip immediately for free.
+Shield unlocks at level 31 and Overcharge at 41. Equip one capsule with X in the shop or on the level card;
+it stays equipped while you have it. Tap X during play to use it (or press X in pause).
+Glacier rewards gap matches and Pulsar rewards cascades in Journey. When either effect triggers or a
+capsule is spent, the run keeps its stars and has a separate best score. Twin Star retains Rapid Fire.
+
 ## Saves
 
-Progress and settings are kept in `ports/0rbe/conf/save.dat` (sealed: edited saves are rejected); the log is `ports/0rbe/log.txt`.
+Progress and settings are kept in `ports/0rbe/conf/save.dat` (sealed: edited saves are rejected); the log is `ports/0rbe/log.txt`. Release builds log only errors; to send a full log with a report, add the line
+`export ORBE_LOG=1` after `cd "$GAMEDIR"` in `0RBE.sh`.
 
 ## Compile
 
