@@ -24,11 +24,9 @@ cd "$GAMEDIR"
 
 # Tell users which retail GOG files to copy before launching.
 [ -f gamedata/dkreign.exe ] && [ -r gamedata/dkreign.exe ] &&
-    [ -s gamedata/TACTICS.CFG ] && [ -s gamedata/LAYOUT.CFG ] &&
-    [ -s gamedata/default.ldl ] && [ -s gamedata/language.ldl ] &&
-    [ -s gamedata/string.ldl ] && [ -s gamedata/string_e.ldl ] &&
+    [ -s gamedata/TACTICS.CFG ] &&
     [ -d gamedata/dark ] && [ -d gamedata/music ] || {
-    pm_show_error "Copy dkreign.exe, dark/, music/, and the CFG and LDL files listed in README.md from English GOG Dark Reign + Expansion to ports/darkreign/gamedata/." --title "Dark Reign" --timeout 20
+    pm_show_error "Copy dkreign.exe, TACTICS.CFG, dark/, and music/ from English GOG Dark Reign + Expansion to ports/darkreign/gamedata/." --title "Dark Reign" --timeout 20
     pm_finish
     exit 1
 }
