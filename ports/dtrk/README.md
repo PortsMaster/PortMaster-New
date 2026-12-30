@@ -22,7 +22,7 @@ Projects, samples, presets, renders, and settings are stored in `dtrk/userdata/`
 | --- | --- |
 | D-pad | Move cursor / select row or track |
 | A | Confirm / enter note on empty GRID step |
-| A + D-pad | Edit note pitch (Up/Down scale, Left/Right octave) or value (Left/Right ±1, Up/Down ±10) |
+| A + D-pad | Edit note/drum (Left/Right scale or lane, Up/Down octave or toggle) or value (Left/Right ±1, Up/Down ±10) |
 | B | Back / close dialog |
 | X | Context menu (in INST: preview) |
 | Y | Encoder click (toggles edit mode where available) |
