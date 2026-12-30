@@ -1,6 +1,8 @@
 # ChooChooTracker
 
-ChooChooTracker is a handheld tracker based on ChipNomad. It combines AY/YM synthesis, the 47 accessible Mutable Instruments Braids models, 24 Plaits engines and clean PCM8/16 samples.
+ChooChooTracker is a handheld 8-track tracker and groovebox based on ChipNomad. It combines AY/YM and SID synthesis, FM, Braids, Plaits, EMX and Bluetribe synths, Achchid acid bass, Bogie and Sintered drums, wavetables and PCM samples.
+
+Version 1.0.29-beta adds experimental dual-screen support for the BananaOS Anbernic RG DS Plus, plus improved WAV import, compact phrase editing, track navigation and VU meters. The new dual-screen mode has not been hardware-tested.
 
 ## Controls
 
@@ -12,7 +14,7 @@ ChooChooTracker is a handheld tracker based on ChipNomad. It combines AY/YM synt
 - Select + D-Pad: change screen
 - B + A: clear value
 
-The first PortMaster build targets aarch64 devices such as the Anbernic RG353V. Audio runs at 96 kHz.
+The PortMaster build targets aarch64 devices such as the Anbernic RG353V. Audio runs at 96 kHz.
 
 ## First launch and updates
 
@@ -23,7 +25,7 @@ your edits. The archive is deleted only after successful extraction. If
 extraction fails, the app does not start and the archive remains for a retry.
 Legacy installations with already-extracted data continue to work.
 
-Validated on RG353V / ArkOS: all 781 bundled files matched after extraction,
+Previously validated on RG353V / ArkOS: all 781 bundled files matched after extraction,
 relaunch skipped extraction, updates preserved a modified project, and a corrupt
 archive stopped launch without being deleted. The isolated rebuilt tracker also
 passed a manual display, controls, playback/audio and normal-exit check.
@@ -39,7 +41,7 @@ controls and Guide hotkey. InputPlumber can emit Select and Guide together;
 the older mapper can then leave Shift held after Select is released.
 Other firmware continues to use `gptokeyb`.
 
-Validated on an RG353V with ROCKNIX 20261101: both panfrost and libmali
+Previously validated on an RG353V with ROCKNIX 20261101: both panfrost and libmali
 started from Ports, displayed correctly, released Select/Shift normally,
 played DNB with audio, and supported normal exit and relaunch with the
 same tracker executable. This is a functional check, not an endurance test.

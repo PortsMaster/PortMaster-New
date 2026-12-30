@@ -2,12 +2,21 @@
 
 ChooChooTracker is an 8-track music tracker for handheld consoles.
 
-Release **v1.0.25-alpha** adds Launchpad Mini MK3 control, stereo Link Audio,
-MIDI CC recording, curved modulation transitions and bounded undo/redo, while
-improving Simplified pattern ownership, AY Trance Gates and console controls.
-Back up projects before upgrading: existing Bogie Clap presets load with the
-redesigned sound, and removed experimental engine-specific audio FM/PM modes
-are rejected explicitly. See [the changelog](../CHANGELOG.md) for release details.
+Release **v1.0.29-beta** adds the EMX-inspired and Bluetribe synthesizers,
+noise-based Bogie Hat2 and experimental dual-screen support. It improves
+compact phrase editing, track-aware navigation and VU meters, adds per-
+instrument AMP gain, expands sampler WAV import and fixes Simplified Song
+pattern cloning. Back up projects before upgrading; projects using newer
+instruments or features may not work in older versions.
+See [the changelog](../CHANGELOG.md) for release details.
+
+Releases after **v1.0.26-alpha** use the **Beta** label.
+
+## Experimental dual-screen support
+
+On RG DS+ with BananaOS, the lower screen provides touch navigation and
+playback controls. This mode is experimental and needs device testing.
+Set `CCT_VIDEO=off` or `CCT_DUAL_SCREEN=0` to disable it.
 
 ## Undo / redo
 
@@ -59,12 +68,14 @@ pattern is an existing chain and each bar is a chain row. The project remains
 Classic internally. Classic and Simplified switch directly without
 rewriting Song, changing phrase IDs, baking transposes, or allocating on browse.
 
-Automatic chain, pattern and phrase allocations prefer hexadecimal banks by
-track: `10–1F` (`010–01F` for phrases) on track 1, `20–2F` (`020–02F`)
-on track 2, and so on. When a bank is full, another free slot is used.
-Existing IDs and manual ID editing are unchanged.
-In Classic, a single tap on an empty cell still recalls the last selected ID;
-double-tap and clone actions select free IDs automatically.
+In both Classic and Simplified, a tap on an empty Song cell recalls the last
+used ID. Reusing an existing ID links the same content, so edits affect every
+occurrence. A double-tap on a filled Song cell selects the first available ID
+after its current value, without wrapping or preferring a track bank.
+If none remains, the cell is unchanged. In the Classic Chain screen, a
+double-tap similarly selects the first free phrase after the current phrase,
+without wrapping. Existing IDs and manual ID editing are unchanged. Other
+automatic allocations, including clones, retain their hexadecimal track banks.
 Historical Pattern-format projects are reconciled to chains once when loaded,
 using the existing importer. A failed import leaves the current project and
 source file unchanged. The combined writer still retains historical arrays/maps.
@@ -80,8 +91,10 @@ source file unchanged. The combined writer still retains historical arrays/maps.
   UP/DOWN returns to notes; a second SHIFT + UP opens Groove.
 - Length: EDIT + LEFT/RIGHT removes/adds a bar, EDIT + UP/DOWN doubles/halves,
   B + A resets the default. Limits are 1..16. Added bars reference independent
-  no-event phrases; no-event does not force silence. New patterns created in
-  Song use the configured default length immediately, without allocating on browse.
+  no-event phrases; no-event does not force silence. New empty patterns are
+  materialized at the configured default length as soon as they are created
+  in Song (tap, double-tap or typed hex), so the Length header shows the
+  default (e.g. `01`) immediately, not on the first edit.
   Doubling copies bar references; each bar isolates automatically on editing.
   Length edits affect every Song occurrence of the same pattern.
 - Loop BAR uses the existing phrase loop; PAT uses the existing chain loop.
@@ -261,11 +274,12 @@ reserves all slots before mutation and can be undone as one Tools action.
 No-event bars do not force silence: held notes and effect tails may continue.
 Editing a missing bar may
 append only the next bar; gaps and more complex extensions must be handled
-in Classic. New chains prefer one-based hexadecimal track banks:
-track 1 `10-1F`, track 2 `20-2F`, ... track 8 `80-8F`.
-Occupied/referenced slots are skipped. Overflow prefers `90-9F` for track 1,
-`A0-AF` for track 2, ... `F0-FE` for track 7, `00-0F` for track 8,
-then any free slot. `FF` is not a valid chain.
+in Classic. Song cells in this mode use Classic's chain editing semantics:
+tapping an empty cell inserts the last used chain value, and double-tapping
+selects the first available chain after the current value. Chains created
+this way that are still empty and unreferenced are materialized at the configured default length
+immediately, so the Phrase editor's Length header shows the default
+(e.g. `01`) rather than `00`.
 Phrases use 16-slot banks: track 1 `010-01F`, track 2 `020-02F`,
 ... track 8 `080-08F`, with free-slot fallback. These are independent ID
 pools, not a decimal numbering scheme. Existing IDs are never renumbered.
@@ -285,12 +299,26 @@ It follows the classic LSDj workflow and navigation system, with several sound d
 - Mutable Instruments Braids, Plaits and Plaits-Alt oscillators, with a multimode filter
 - PCM samples, single-cycle waveforms and wavetable oscillators, with a multimode filter
 - aChChid, a versatile acid synth based on Open303
-- Bogie, a native 12-model drum synthesiser with a multimode filter
+- Bogie, a native 13-model drum synthesiser with a multimode filter
 - MonkSynth, a vocal synthesiser with ten-voice unison and stereo delay
 - MME, a two-oscillator multi-modulation synthesiser with a multimode filter
 - Sintered, a native six-model experimental digital drum synthesiser
 
 ## 1. Installation and files
+
+### SNDStation (experimental)
+
+The SNDStation build presents portrait-oriented displays in landscape.
+It uses the existing per-user ChooChooTracker workspace for projects and
+settings. On the TrimUI Smart Pro's built-in audio, the hardware volume buttons
+adjust the DAC up to its level at launch (never above 0 dB). The previous
+level is restored on normal exit; this local control does not change
+SNDStation's shared software volume. A forced termination or power loss can
+prevent restoration. If a change in the codec's output route is detected,
+restoration is refused rather than altering a different application's audio.
+The package also provides **ChooChooTracker (software test)** in the launcher.
+It selects the experimental software renderer; the normal entry keeps the
+default renderer selection.
 
 ### ArkOS / PortMaster
 
@@ -308,12 +336,14 @@ its bundled presets, samples, fonts and other assets. Back up your projects
 before replacing an existing installation. The PortMaster Library submission
 and its review are separate from the downloadable GitHub release.
 
-### TrimUI Brick / Smart Pro (NextUI)
+### NextUI (TrimUI Brick / Smart Pro and Anbernic RG XX)
 
 Install **ChooChooTracker** from Pak Store's **Media** category, then start it
 from NextUI's Tools menu. For a manual installation, extract
-`ChooChooTracker.pak.zip` into `Tools/tg5040/ChooChooTracker.pak` on the SD
-card. Back up the Pak's `projects` folder before uninstalling it.
+`ChooChooTracker.pak.zip` into the matching platform folder on the SD card:
+`Tools/tg5040/ChooChooTracker.pak` for TrimUI Brick / Smart Pro, or
+`Tools/h700/ChooChooTracker.pak` for Anbernic RG XX devices such as the RG34XX.
+Back up the Pak's `projects` folder before uninstalling it.
 
 Use the console's D-pad to navigate, **A** to edit or confirm, **B** for
 options or back, **START** to play, and **SELECT** for selection. Controls
@@ -363,6 +393,44 @@ Load browser, not by double-clicking them in Finder.
 Allow microphone access when using sampler audio recording. This platform
 remains experimental pending community testing of Finder, Retina, real audio
 and recording, MIDI and Ableton Link on both Mac architectures.
+
+### PlayStation 4 (experimental, jailbroken consoles only)
+
+Install `ChooChooTracker-<date>-<version>-PS4.pkg` with GoldHEN (or any
+homebrew package installer) and start **ChooChooTracker** from the home
+screen. It runs only on a jailbroken console and is unofficial. Use the
+controller: the D-pad and sticks move, Cross is **A/EDIT**, Circle is **B/OPT**,
+Options is **START/PLAY**, the touch pad button is **SELECT/SHIFT**, L1 and
+L2/R2 are the Live and Motion controls. Mappings can be changed in
+**Settings > Controls > Key mapping**. Quit from the menu to return to the home
+screen.
+
+Settings, autosave, projects, samples and bundled resources are stored in
+`/data/choochootracker`. Missing resources are copied there at launch without
+replacing existing files. Back up this directory; reinstalling the package does
+not delete it. Project archives (`.cct` with samples) load like on other
+platforms.
+
+TVs often crop the edges of the picture. The tracker uses 90% of the screen by
+default; change the percentage (50 to 100) in
+`/data/choochootracker/safe_area.txt` and restart.
+
+The console plays 48 kHz only: the **Sample rate** setting changes the quality
+of the sound, not its pitch, and the hardware buffer is kept between 256 and
+512 frames whatever the **Buffer size** setting. MIDI, Ableton Link and audio
+input are not available. Copy errors are written to
+`/data/choochootracker/log.txt`; a run without errors leaves the previous file
+untouched.
+
+### Haiku / RenkuOS (experimental)
+
+Install `choochootracker-<version>-1-x86_64.hpkg` (double-click it, or copy it
+to `~/config/packages`; SDL2 is installed as a dependency) and start
+**ChooChooTracker** from the Deskbar. It targets 64-bit Haiku and RenkuOS.
+Settings, autosave, projects, samples and bundled resources are stored in
+`~/config/settings/ChooChooTracker`; missing resources are copied there at
+launch without replacing existing files. MIDI and Ableton Link are not
+available on this platform.
 
 ### Web
 
@@ -424,6 +492,9 @@ ChooChooTracker works best with a gamepad that has a D-pad, 2 analogue sticks an
 
 Mappings can be changed in **Settings > Controls > Key mapping**, including on Android with an external gamepad. On PortMaster, save a
 remap with **Done**, then release the button before continuing in Settings.
+Stick directions can also be mapped as controls. Mapping any direction disables
+analog modulation and other analog uses of that stick; the other stick keeps
+working normally.
 The calibration and tested-remapping workflow below is exclusive to
 **PortMaster and NextUI Pak** builds. Other builds keep the direct mapping
 editor without calibration, timed tests or startup recovery.
@@ -474,7 +545,10 @@ on the next launch. Sleep or exit also discards an unfinished test.
 Desktop layout defaults use QWERTZ only for QWERTZ regions; Polish keyboards
 keep the standard QWERTY defaults.
 
-Windows, web, and Android users can also use a game controller. On Android,
+Windows, web, and Android users can also use a game controller. On Windows,
+Linux, macOS and Android, up to four controllers can be used at the same time
+with the same key mapping, for example an Android handheld's built-in controls
+and a docked controller. PortMaster and Miyoo builds use one controller. On Android,
 touch controls appear automatically when no gamepad is connected: in portrait
 they sit below the tracker, with a square D-pad, A/EDIT, B/OPT, START/PLAY and
 SELECT/SHIFT controls, then a separate Live/Motion section with two modulation
@@ -491,6 +565,18 @@ If an Android import or export fails, a message appears with the storage checks 
 
 - Use **[UP/DOWN/LEFT/RIGHT]** to move the cursor. It uses the theme's cursor colour on the current field text and underlines it; with **Settings → Graphics → Cursor** set to **Brackets** it frames the field with four corner brackets instead, which briefly dim when the cursor lands somewhere new so it is easy to find after moving or switching screens.
 - Hold **SELECT + [DIRECTION]** to move between screens.
+- Moving from Phrase or the zoomed-out multitrack view to Instrument follows
+  the instrument at the cursor, or the latest earlier instrument on that track.
+  If there is no earlier instrument, the sole instrument used by that track is
+  selected. If several are possible, the current selection is kept and a
+  warning appears. On a track with no instrument references, a free, unreferenced
+  instrument slot is opened, preferring the slot matching the track number;
+  nothing is added to the phrase automatically.
+- Instrument → Modulation → Insert FX follows the selected track. Returning
+  from track Insert FX to Modulation keeps a manually selected instrument if
+  the track uses it; otherwise it follows the track's instrument context.
+  From Song, opening Mixer places the cursor on the selected track in either
+  mixer orientation.
 - SELECT + [LEFT/RIGHT] also exits branch pages to the neighbouring MSCPIT
   screen, like Instrument Pool: Project/Settings (including Settings submenus)
   lead to Mixer/Chain; Groove to Chain/Instrument; Modulation/Insert FX to
@@ -523,6 +609,13 @@ with rhythm patterns:
 - **OPT + RIGHT** fills the selection's note cells with a randomized pattern of
   3-8 notes (7 and 8 are less likely), cycling indefinitely while **OPT** is
   held.
+- **OPT + RIGHT** on a selection limited to one FX **value** column (1–16
+  rows) randomizes each existing effect's value, normally across **00–FF**,
+  respecting native instrument limits and the special ranges for SPD, SLI,
+  RNS and RNN. Empty FX slots are skipped; commands, notes and other columns
+  are unchanged. Each press writes a new set of values into the phrase, so
+  playback keeps that modulation until you edit it again. Undo restores the
+  previous values.
 - **OPT + UP** mutates the notes already placed in the selection: every press
   picks 1-3 of them and shifts each by a random amount within an octave
   (small shifts are more likely than extreme ones). With **Note Lock** active
@@ -731,6 +824,11 @@ A chain is an ordered list of 16-step phrases with optional transposition. It ca
 
 An asterisk (`*`) appears next to a chain that is reused in the project. You can clone chains from the Song screen.
 
+In the phrase column, tap **EDIT** on a phrase to remember its ID, then tap
+**EDIT** on empty rows to reuse it. These rows refer to the same phrase, so
+editing it changes every occurrence. Double-tap **EDIT** on a filled row to
+select a new empty phrase; clone the phrase instead to make an independent copy.
+
 #### Controls
 
 - **OPT + [LEFT/RIGHT]**: move between tracks
@@ -765,6 +863,46 @@ The FX selector shows common commands plus those supported by the instrument on 
 - Select a range in the instrument column, then use **SHIFT + EDIT**: clone instruments
 - Select a range, then use **EDIT + [UP/DOWN]**: rotate the phrase rows
 - Select a range, then double-tap **EDIT**: open the BOUNCE TO SAMPLE screen for the selected phrase rows of the current track (see Bounce under Song)
+
+### Compact multitrack notes
+
+From any Phrase/Pattern grid column or header field, double-tap **OPT** to see
+eight tracks side by side. Double-tap **OPT** again to zoom into the selected
+note in the full editor. The track, bar, step and compact scroll position are
+preserved. Double-tapping does not enter a note or start an audition.
+The usual track monitor, screen map and piano remain visible on the right.
+The last zoom mode is remembered during the session when returning from
+another screen.
+
+An **EDIT** tap applies its normal insert/copy action immediately. Moving,
+changing screens, resetting input or starting a different button combination
+cancels a pending zoom gesture. Selection gestures and popups retain their
+existing double-tap actions.
+
+The compact view shows the current Song row's chains (Classic) or patterns
+(Simplified), with one note column per track. Left/right changes tracks;
+up/down scrolls continuously through the bars, including passages longer than
+64 steps. Row numbers use hexadecimal; every sixteenth step has a bar
+separator. Each track shows **END** at its own boundary and blank,
+read-only cells afterwards. Browsing, editing or zooming beyond that boundary
+never repeats or extends its contents. Use the existing full editors to create
+or lengthen tracks.
+
+Use the usual selection controls to select a rectangle of notes, copy/cut,
+paste or transpose it. The compact clipboard contains notes only, not hidden
+FX or instrument settings. Inserting a new note uses the most recent instrument
+at or before that position on the same track, like MIDI recording; if none is
+found, it uses that track's remembered instrument (or `00` initially).
+Changing an existing pitch keeps its instrument, volume and FX. Normal note
+clearing and OFF entry retain their Phrase-screen semantics.
+Operations that would cross a track's end are refused instead of being clipped.
+Classic shared phrases remain shared; Simplified keeps its normal
+isolate-on-edit behavior. Undo/redo also applies to compact edits.
+
+This is a structural view, not a resampled musical timeline: differing
+speeds, grooves and jump effects can make aligned steps play at different
+times. Playback markers follow each track independently. Instruments, volume
+and FX remain active while hidden; zoom in to inspect them.
 
 ### Key jazz (desktop only)
 
@@ -834,6 +972,62 @@ Each instrument has a default table with the same number in the `00-7F` range. Y
 - **EDIT + PLAY**: preview the instrument
 - **SHIFT + OPT**: copy the instrument
 - **SHIFT + EDIT**: paste the instrument
+
+### CLAP plug-ins
+
+The Instrument Type picker lists installed CLAP instruments under **CLAP**.
+CLAP is also available when scrolling through instrument types; choose the
+plugin on the CLAP instrument screen.
+If none are detected, the instrument/insert picker keeps the CLAP category and
+shows **Drop CLAP files in...** with the standard user location: `%LOCALAPPDATA%\Programs\Common\CLAP`
+on Windows, `~/.clap` on Linux, or `~/Library/Audio/Plug-Ins/CLAP` on macOS.
+Choose plugin parameters by pressing **EDIT** on their names or an empty row; up to twelve
+selectable controls appear in two columns of six, with values normalized to
+`00-FF`. The picker lists CLAP modules on the left and their parameters on the
+right; parameters without a module appear under **General**. Hidden and
+read-only parameters are excluded. When selecting a plugin, ChooChooTracker automatically detects
+Cutoff, Resonance, Attack, Decay, Sustain and Release by name. Cutoff and
+Resonance are selected controls; detected ADSR controls appear in a dedicated
+ADSR strip in the same style as other synths. You can replace, remove or add
+the other selected parameters. Press **EDIT** on an A, D, S or R label to
+assign or clear its plugin parameter; selecting a parameter already in the
+main grid or another ADSR slot moves it and keeps its value. Edit the adjacent
+value as usual. Removing a grid parameter leaves its row empty instead of
+moving the remaining controls. Sparse layouts require a version that supports
+empty CLAP parameter slots; older versions cannot open those layouts.
+They are available as **ENGINE** modulation
+destinations and through `CP1-CP8` (slots 1-8) and `C13-C16` (slots 9-12)
+Phrase/Table FX; the ADSR controls retain `C09-C12`. The envelope curve sits
+above the live scope without overlapping it. Instrument lane FX and modulation
+destinations are offered when the selected parameter has CLAP's
+**automatable** or **modulatable** flag; other editable parameters remain available for manual editing.
+Saving/loading an instrument preset preserves the plugin ID, selected parameter
+IDs, names, order and values, ADSR mappings, and saved plugin state, just like
+saving/loading a project.
+
+To browse the plugin's own presets, select **Preset** beside the instrument
+plugin name, or in a CLAP insert header, and press **EDIT**. The browser groups
+the provider's factory/user locations on the left and lists matching presets on
+the right, including presets inside plugin/file containers. This requires the
+plugin's CLAP **preset-discovery** and **preset-load** extensions; a plugin may
+have presets in its own GUI without exposing them through CLAP.
+Loading a native preset keeps your selected controls and updates their values
+(including ADSR) from the preset. Its plugin state is embedded in the project
+and CCT instrument preset, so reopening does not need the original preset file.
+If loading or storing the state fails, the current sound/settings are preserved.
+The current saved-state limit is 4 MiB per instance; larger presets report an
+error rather than being truncated.
+
+CLAP effects are listed in the **CLAP** category of the Insert picker. Their
+selected parameters also use normalized `00-FF` values and can be edited in
+either insert column. Empty and `Blank` placeholder parameters are omitted from
+the effect picker and parameter cycling. Instrument and insert parameter pickers remember the
+last browsed position for each plugin when adding another parameter; editing
+an existing selection opens at that parameter.
+On a selected parameter **name**, **EDIT + LEFT/RIGHT** switches to the
+previous/next editable plugin parameter, skipping parameters already assigned
+elsewhere (including the instrument ADSR). On the **value**, EDIT + direction
+continues to change its `00-FF` value. This applies to instruments and effects.
 
 ### EQ
 
@@ -1019,19 +1213,74 @@ Global Braids settings are available in the app settings:
 - **DRFT**: adds oscillator pitch instability
 - **SIGN**: reproduces the original Braids waveform-imperfection algorithm
 
+### Bluetribe
+
+**Bluetribe** is a lightweight, clean-room synth inspired by the Korg EMX-1 oscillator
+section. Select one of its 13 EMX-inspired models or the three-oscillator VCO
+from the categorized **Model** picker. The two macros provide model-specific
+timbral controls inspired by the EMX EDIT 1 / EDIT 2 controls. Their mappings
+are approximations, not a component-accurate transcription.
+
+| Model | WAVE choices | EDIT 1 | EDIT 2 |
+|---|---|---|---|
+| `WAVE FORM` | Saw, pulse, triangle, sine | Waveform shape | Oscillator 2 pitch, ±2 octaves |
+| `DUAL OSC` | 20 oscillator 1/2 waveform pairs | Oscillator balance | Oscillator 2 pitch, ±2 octaves |
+| `CHORD OSC` | Saw, square, triangle, sine | 16 chord names | Chord voicing, -3 to +3 |
+| `UNISON OSC` | 3-6 voices in saw, square, triangle, or sine | Detune | `PitchOf`: pitch offset of one oscillator relative to the others, ±2 octaves (center is neutral) |
+| `RING MOD` | 20 oscillator 1/2 waveform pairs | Dry/ring balance | Modulator pitch, ±2 octaves |
+| `OSC SYNC` | Slave saw, pulse, triangle, or sine | Slave waveform shape | Slave pitch, 0-4 octaves |
+| `CROSS MOD` | 20 oscillator 1/2 waveform pairs | Modulation depth | Modulator pitch, ±2 octaves |
+| `VPM OSC` | Saw, square, triangle, sine carrier | VPM depth | Modulator harmonic, 0.25-32 in steps of 0.25 |
+| `WAVE SHAPING` | Type 1 or Type 2 | Waveshaping depth | Oscillator 2 pitch, ±2 octaves |
+| `ADDITIVE OSC` | Saw, square, triangle, sine | Oscillator 2 harmonic, 0.25-32 in steps of 0.25 | Oscillator 3 harmonic, 0.25-32 in steps of 0.25 |
+| `COMB OSC` | Saw, square, triangle, sine, noise | Feedback | Comb pitch, 0-4 octaves |
+| `FORMANT OSC` | None | Vowel/formant width | Formant offset, approximately ±1.5 octaves |
+| `NOISE OSC` | None | Noise rate | Note-tracking resonant LPF/HPF balance |
+| `TRIPLE VCO` | Saw or square for each of three oscillators (eight combinations) | Oscillator 2 pitch, ±2 octaves | Oscillator 3 pitch, ±2 octaves |
+
+WAVE is a separate selector when the model offers choices. The tracker stores
+EDIT 1/EDIT 2 as normalized controls; their labels and sound roles change with
+the selected model. **EDIT + Left/Right** cycles WAVE choices in either direction,
+wrapping at the ends, including in aChChid. Formant has no WAVE selector.
+Selecting a chord control shows its chord name and voicing
+in the bottom helper line. Pitch and detune controls show their stored base
+values in semitones and/or cents there; modulation can change the played value.
+Unison detune shows the maximum offset among the spread voices.
+The same hints are available when Bluetribe is selected in aChChid.
+`TRIPLE VCO` WAVE labels use `S` for saw and `Q` for square,
+in OSC1-to-OSC3 order. Oscillator 1 follows the note pitch; oscillators 2 and 3
+have independent pitch offsets, centered at neutral.
+This model is an approximation, not a hardware emulation.
+Bluetribe applies a short de-click transition at note triggers and forced cuts;
+the filter state is preserved when a sounding note is retriggered.
+Oscillator pitch controls have fine resolution near the centre, reach an octave
+at approximately ±47 of the original EMX's ±63 range, and span two octaves.
+Beyond ±1 semitone, they snap near whole semitones so each interval is
+reachable with the tracker's 8-bit controls. Fine detuning around unison is
+unchanged. This also applies to the shared Bluetribe oscillator in aChChid
+and to modulation, so existing settings near an interval can sound different.
+The harmonic, pitch, formant, noise and oscillator-shaping corrections also
+apply to existing Bluetribe and aChChid projects, so their sound can change.
+
+PCM oscillator types and Audio In are not included. Bluetribe uses ChooChooTracker's
+standard multimode filter and ADSR envelope; the engine does not include the
+groovebox sequencer or its effects and is not a cycle-accurate hardware
+emulation. In the standalone Bluetribe screen, the right-hand **FILTER** Type
+selects the filter character independently of the left-hand **WAVE** selector.
+
 ### aChChid
 
-**aChChid** is a monophonic acid bass engine based on Open303. `Square` and `Saw` use its native TB-303 oscillator, filter, envelope and accent behaviour. `Braids` and `SID` replace only the oscillator, then continue through the same 303 filter and amplifier path. Braids offers Model, Timbre, Color and Shaper. SID offers Shape (triangle, saw, pulse, noise or the four SID waveform combinations), Width (pulse width) and Shaper. Width affects only forms containing a pulse. Shaper progresses from soft saturation into wavefolding. SID does not use the SID chip's filter or envelope. aChChid does not use ChooChooTracker's unified post-filter or ADSR.
+**aChChid** is a monophonic acid bass engine based on Open303. `Square` and `Saw` use its native TB-303 oscillator, filter, envelope and accent behaviour. `Braids`, `SID` and `Bluetribe` replace only the oscillator, then continue through the same 303 filter and amplifier path. Braids offers Model, Timbre, Color and Shaper. SID offers Shape (triangle, saw, pulse, noise or the four SID waveform combinations), Width (pulse width) and Shaper. Width affects only forms containing a pulse. Bluetribe offers its models, waveforms and model-specific parameters. The Braids and SID Shaper progresses from soft saturation into wavefolding; Bluetribe bypasses it. SID and Bluetribe do not use their standalone filters or envelopes in aChChid. aChChid does not use ChooChooTracker's unified post-filter or ADSR.
 
 Cutoff and Decay use logarithmic editing: **EDIT + LEFT/RIGHT** moves by one
 musical control step, while **EDIT + UP/DOWN** moves by sixteen steps. Cutoff
 covers 200 Hz to 20 kHz; Decay covers 200 ms to 2 s.
 
-An `F` in the note volume column triggers an accent. Normal notes use a half-step gate (3 ticks in the default 6-tick groove). `ASL` slides to that note from the previous pitch without retriggering the 303 envelope; it automatically holds the preceding gate, and `ASL 00` gives a `60 ms` glide. `ATY` keeps its note open for the whole current step. Notes without `ASL` always retrigger. Modulation destinations include Decay and Accent, plus Timbre and Color in Braids wave mode.
+An `F` in the note volume column triggers an accent. Normal notes use a half-step gate (3 ticks in the default 6-tick groove). `ASL` slides to that note from the previous pitch without retriggering the 303 envelope; it automatically holds the preceding gate, and `ASL 00` gives a `60 ms` glide. `ATY` keeps its note open for the whole current step. Notes without `ASL` always retrigger. Modulation destinations include Decay and Accent, plus Timbre and Color in Braids wave mode. In Bluetribe mode, Timbre and Color instead control its first and second model parameters, including through `ATM` and `ACL`.
 
 ### Bogie
 
-**Bogie** is a native one-shot drum synthesiser. Tracker notes set pitch and the tracker/instrument volume sets level; each trigger has its own internal decay, so it has no ADSR page. Its model picker groups the 12 models by sound: **Body / Tonal** (`Kick`, `Tom`, `FM`, `Clave`), **Noise / Snap** (`Snare`, `Clap`, `Noise`, `Shaker`) and **Metal / Bright** (`Hat`, `Rim`, `Cowbell`, `Cymbal`).
+**Bogie** is a native one-shot drum synthesiser. Tracker notes set pitch and the tracker/instrument volume sets level; each trigger has its own internal decay, so it has no ADSR page. Its model picker groups the 13 models by sound: **Body / Tonal** (`Kick`, `Tom`, `FM`, `Clave`), **Noise / Snap** (`Snare`, `Clap`, `Noise`, `Shaker`) and **Metal / Bright** (`Hat`, `Hat2`, `Rim`, `Cowbell`, `Cymbal`).
 
 Its six macros are **Decay**, **Tone**, **Sweep**, **Noise**, **FM** and **Drive**. Their labels adapt where useful (for example, Kick's Noise is `Click`, and Cowbell's FM is metallic cross-modulation). Every macro is active on every model, but its musical role changes with the model: Sweep can alter pitch, burst spacing or metallic spread; FM can add cross-modulation, a metallic layer or a ring-like overtone. The lower half of each range is intended for conventional drum sounds; the upper half deliberately opens wider timbral morphs and more synthetic results.
 
@@ -1040,6 +1289,10 @@ Its six macros are **Decay**, **Tone**, **Sweep**, **Noise**, **FM** and **Drive
 Each hand retriggers its own short exponential envelope. The last hand also starts a separate noise tail: **Decay** controls that tail without weakening or cutting off later hands, even at minimum Decay. **Spacing** ranges from approximately 4 to 30 ms (10 ms at the centre). **Tone** moves the noise band's centre from 650 to 2600 Hz; **Width** opens it from narrow/coloured to broad/atonal, with level compensation so narrow settings do not become faint. There is no pitched oscillator or resonant source, and tracker note pitch does not change this model's sound. Drive and the optional shared filter can further colour it; disable that filter for the unmodified noise clap.
 
 Existing Clap instruments remain loadable, but sound different: their former Noise byte now controls Width and their former FM/ToneMix byte controls Slaps. `DNO` and `DFM` retain their slots with these new meanings; the other Bogie models and DigiSophie are unchanged.
+
+**Hat2** is a noise-based hi-hat inspired by the crisp character of a 909, not a sample or an exact emulation. Tracker notes repitch its noise texture and filter bands, with C4 as the reference; this does not change Decay. The pitch response is limited at extreme notes and by the audio sample rate.
+
+Use short **Decay** for a closed hat and longer Decay for an open one. **Tone** moves from dark to bright; **Shimmer** adds a fading burst of high frequencies. **Attack** adds a short noise transient at the start, while **Metal** adds a resonant noise band. **Drive** adds saturation. The upper ranges of Shimmer, Attack and Metal reach more extreme sounds; lower settings are gentler. `DDC`, `DTO`, `DSW`, `DNO`, `DFM` and `DDR` control these parameters in order. Note-off does not shorten the one-shot, and a separate closed hat does not automatically choke an open hat.
 
 Every model can use the shared LP/BP/HP multimode filter, with Clean, Classic, Aggro, Acid, Roar or Snarl character, cutoff and resonance. Clean, Classic, Aggro and Acid expose `12`/`24 dB` slope; Roar and Snarl expose Color instead. Bogie supports all of its active macros plus Volume, Pitch, Cutoff and Resonance as modulation and motion-recording destinations. Use short Decay with Cowbell for sharp phonk attacks; increase FM for a harder, more metallic bell.
 
@@ -1162,6 +1415,8 @@ Layer presets store instrument slot numbers, not copies of the selected instrume
 
 **Program** and **Bank high/low** (CC0/CC32) are optional - shown as `--` when off, `Clear` toggles a field off and remembers its value. When set, they are sent once, right before the next note, whenever they differ from what that channel was last told (not before every note, which would retrigger the receiving device's own envelopes/patch).
 
+**Note length** sets the default MIDI note duration in tracker ticks (`01-FF`). `00` holds notes until an explicit note-off or stop; `--` keeps the original behavior, releasing a note when its slot is reused. Use `Tap` to enable the field and `Clear` to restore `--`. The `MLN` row FX overrides this setting for that note.
+
 **MC1 number**-**MC4 number** pick which CC number (`00-7F`) each of the four MC1-MC4 row FX sends to - see [MIDI Out FX](#midi-out-fx). Also `--`/optional; a slot left unset makes its FX inert.
 
 ### Subtractive engines
@@ -1261,7 +1516,7 @@ Fatty now uses its own type ID without replacing DigiSophie.
 
 This clean Sample engine plays mono or stereo PCM samples loaded into RAM.
 
-- Tap **Sample** to load an uncompressed `8-bit`, `16-bit` or `24-bit` PCM WAV. Press **PLAY** in the browser to audition the highlighted file.
+- Tap **Sample** to load an uncompressed `8-bit`, `16-bit` or `24-bit` PCM WAV. In the file browser, hold **PLAY** to audition the highlighted file, use **Up/Down** while holding it to audition other files, and release **PLAY** to stop. Folders are silent.
 - When a sample is loaded, **EDIT** appears next to its name. Tap it to open the Sample Edit screen. **OPT** or **SELECT + [LEFT]** returns to the instrument.
 - The Sample Edit screen shows the filename (with a `*` marker when the sample in RAM differs from the file on disk), a format readout (sample rate, channels), a tall waveform, and the **Region**, **Select**, **Loop**, **Slice**, **Process** and **File** fields.
 - Processing edits start in RAM. Project saves and autosaves embed the current sample audio in the `.cct`; **Save**/**Save As** in Sample Edit writes the separate WAV. The `*` marker means the sample in RAM differs from that WAV. Loading another sample replaces the current audio in RAM and resets the Region to the full sample (Start `00`, End `FF`).
@@ -1403,6 +1658,15 @@ Open **Settings → Audio → Input devices** before recording from a microphone
 To turn an input off, select its **[x]** box in that list and press **EDIT**. To close hardware capture completely, select **Audio Input** in **Settings → Audio** and press **EDIT** to switch it to `OFF`; press **EDIT** again to restore it. The selected interfaces are remembered. Open **Input devices** to choose or refresh them. This switch does not disable routing between the tracker's own tracks.
 
 Select an input's **ARM** box to make it available to the Sampler recorder; its small meter shows the incoming level. Arm one interface at a time: this version opens only the first armed interface, even if several boxes are checked. Your selection is remembered by device name, so an unavailable interface stays unarmed rather than being replaced by another input. Press **OPT** to return to Audio settings.
+
+On TrimUI Smart Pro with NextUI, the internal `audiocodec` input also needs its microphone route enabled outside the tracker, for example with ChooChooHacker. If arming fails, try the default 48 kHz sample rate; capture support at other rates depends on the device.
+
+To sample audio from a compatible phone or computer on TrimUI Smart Pro with NextUI:
+
+1. Connect the source to the console's USB-C device port with a data cable. In [ChooChooHacker](https://github.com/paiheulevrai/ChooChooHacker#try-usb-audio-in-experimental), select **Test USB audio IN** and confirm. This mode is experimental and the source must support USB audio output.
+2. Launch the Tracker Pak (save your work and relaunch if it was already open). Leave **Audio Output** on `Default` to keep listening through the console.
+3. Enable **Audio Input**, arm `UAC1_Gadget` in **Input devices**, then play audio on the source and record it in the Sampler.
+When launching the NextUI Pak with ChooChooHacker's USB audio IN active, keep **Audio Output** on `Default` to play through the console while capturing from `UAC1_Gadget`. If you enabled USB audio IN after opening the tracker, save your work and relaunch it.
 
 ##### Recording audio input
 
@@ -1918,7 +2182,7 @@ For these offset FX, the value is interpreted as a signed `8-bit` relative chang
 
 | FX | Value | Meaning |
 |---|---|---|
-| `DMD` | `00-0B` | Selects the Bogie model until the next trigger. |
+| `DMD` | `00-0C` | Selects the Bogie model until the next trigger (`0C` is Hat2). |
 | `DDC`, `DTO`, `DSW`, `DNO`, `DFM`, `DDR` | `00-FF` | Override Decay, Tone, Sweep, Noise, FM or Drive until the next trigger. All six macros are available on every model. |
 | `DCF` | `00-FF` | Filter cutoff, mapped logarithmically. |
 | `DRS` | `00-FF` | Filter resonance. |
@@ -1936,6 +2200,16 @@ For these offset FX, the value is interpreted as a signed `8-bit` relative chang
 | FX | Value | Meaning |
 |---|---|---|
 | `MC1`-`MC4` | `00-FF` | Sends a MIDI CC, rescaled to `0-127`. Which CC number each slot sends to is set per-instrument (`MC1 number`-`MC4 number` on the instrument screen), not by the FX itself - a slot with no number set is inert. |
+| `MLG` | `00-FF` | Hold this row's MIDI note until after the next note starts, enabling legato on a receiving synth configured for legato. The value is ignored. A repeated pitch on the same MIDI channel is released before retriggering it. |
+| `MLN` | `00-FF` | Override the instrument's note length for this row. `01-FF` releases the note after that many tracker ticks; `00` holds it until an explicit note-off or stop. Overlapping notes remain held until their respective releases. |
+
+These are phrase-row FX and apply to the note on that row, not subsequent notes.
+An explicit note-off or stop releases held MIDI notes. When combined on the
+same row, `MLG` holds the note until the next note starts even if `MLN` has
+already elapsed; otherwise `MLN` still determines its release. `MLN 00` holds
+the note until explicit release even when `MLG` is present. MIDI 1.0 does
+not identify separate instances of the same pitch on one channel: retriggering
+that pitch releases the earlier timed note first.
 
 ### Plaits FX
 
@@ -2022,6 +2296,29 @@ The FX selector filters this reference to common commands plus the group support
 
 The Mixer is the leftmost main screen. It displays CPU load and clipping warnings. A red `!` in the **CLIP** column marks the track whose dry signal pushed the mix beyond the safe range.
 
+Double-tap **OPT** on the Mixer page to switch between the original horizontal
+layout and vertical channel strips. The chosen view is saved in global
+settings on normal exit. In the vertical view, tracks are columns:
+Tilt, PAN, reverb, delay, mute and solo sit above stereo peak meters. Each
+meter spans -48 to 0 dBFS, with longer marks every 6 dB and shorter 1 dB marks
+where space permits.
+Move down to **LVL** to edit the track level,
+and farther down to the master **EQ**, **FX** and **LEVEL** controls. The
+stereo image and spectrum remain available in the horizontal view. Reverb
+and delay pages use the same shortcuts in either layout.
+
+The mixer shows the left and right master output peaks beside the **MASTER**
+label; **EQ** and **FX** open their respective master editors. The track and
+master FX and EQ screens show a horizontal peak meter: track meters follow
+the selected track after its processing, while master meters follow the final
+output. The red end of the meter indicates a level near full scale.
+Horizontal meters, including audio input meters, have a fixed -48 to 0 dBFS
+scale: a longer tick every 6 dB and smaller 1 dB ticks where space permits.
+Horizontal and vertical meters use the same nonlinear dB scale, giving the
+-10 to 0 dBFS range more space. The scale remains visible at silence, and the
+fill is drawn at pixel resolution. At very small sizes, adjacent graduations
+can share a pixel.
+
 Use it to balance the 8 tracks, shape each track with Tilt EQ, and send audio to the reverb or delay:
 
 | Field | Meaning |
@@ -2035,11 +2332,24 @@ Use it to balance the 8 tracks, shape each track with Tilt EQ, and send audio to
 
 The mixer is track-based, not instrument-based. If a track changes instruments, its level, PAN, Tilt and sends remain attached to the track. Instruments also have their own `00-FF` **Vol** and **Pan** in the top row of the Instrument screen. Instrument PAN is applied first, then track PAN. Both preserve an existing stereo image at centre; they progressively attenuate the opposite side when moved left or right.
 
+**AMP** in the Instrument header adds clean gain from `00` to `24` dB before
+track inserts and shared effects. `00` is unity and preserves the level of
+existing projects and instruments. AMP is saved with the instrument and is
+independent of its VOL and the track level. A Layer's AMP applies to its
+children in addition to each child's own AMP; MIDI Out has no audio AMP.
+Boosts can overload inserts or the master, so check the mixer and reduce levels
+as needed. Use inserts when saturation or other coloration is desired.
+
+The Instrument header also shows the selected track (`T1`, `T2`, etc.) with a
+post-insert level meter. `CLIP` holds for one second when that track reaches
+0 dBFS; this indicates potential overload, not necessarily audible clipping
+in the floating-point mix. It measures the whole track, not just the instrument.
+
 Tilt EQ processes the combined sound of all chord voices and Layer children on a
 track once, before the track's instrument EQ and inserts. This also applies to its
 low-setting overdrive; it is not applied separately to each note.
 
-On the master row, select **MASTER FX** to open the master effects. **EQ** opens the master three-band EQ; the EQ screen identifies it as `FE`, the number reserved for the master. It uses the same controls as an instrument EQ, but affects the complete mix. Select **LEVEL** to adjust the overall output volume from `001%` to `100%`. This is the same **Mix volume** setting found in Settings > Mixer and is saved for the device, so it is useful on consoles without a physical volume control.
+On the master row, select **FX** to open the master effects. **EQ** opens the master three-band EQ; the EQ screen identifies it as `FE`, the number reserved for the master. It uses the same controls as an instrument EQ, but affects the complete mix. Select **LEVEL** to adjust the overall output volume from `001%` to `100%`. This is the same **Mix volume** setting found in Settings > Mixer and is saved for the device, so it is useful on consoles without a physical volume control.
 
 During playback, the output limiter lowers sustained loud signals and isolated peaks, and removes DC offset. If a dense mix sounds quieter than expected, lower track levels or effect sends. Keep the console's own volume moderate when testing new sounds.
 
@@ -2179,6 +2489,7 @@ Both modes share the same root, scale, **Custom** note editing and track checkbo
 - **Sync** selects **Off** (local tempo), **MIDI** (incoming MIDI clock and transport) or **Link** (shared network tempo). With MIDI selected, Tempo is read-only and shows the measured incoming tempo. With Link selected, Tempo remains editable: edits are shared with the other participants, and their edits update this field too. This setting applies to all projects.
 - **Sync out** groups **MIDI clock** and **MIDI transport**. Clock follows the current tempo, including a shared Link tempo; transport sends start/stop. These are the same preferences as Settings > MIDI. Select the MIDI output device there. Output is suppressed while Sync is MIDI; the saved output preferences are retained.
 - **Tempo** sets the project tempo in whole BPM (`3-500`). Internally the tracker still stores its tick rate in Hz (`tick rate = BPM x 0.4`), so existing projects load and save unchanged; a project with a fractional tempo displays it rounded and snaps to a whole BPM on the first tempo edit. Coarse adjustment steps by 5 BPM, fine adjustment by 1 BPM; clearing resets to the default 125 BPM.
+- **[Tap]** beside Tempo sets the tempo from repeated **EDIT** presses or touchscreen taps. The first tap starts a measurement; subsequent taps average up to four intervals. Gaps outside 120 ms to 4 seconds start a new measurement (15–500 BPM). Tap is disabled while following MIDI clock and updates the shared tempo when using Link.
 - ChooChooTracker saves projects as `.cct`. This format is not compatible with ChipNomad.
 
 Use **Save** before changing instrument types or loading another project.
@@ -2197,9 +2508,11 @@ interpreted:
 - **Default length** (visible in Simplified mode) is the length of newly
   created patterns and the length restored when clearing the Length field
   on the Phrase screen header.
-- In Simplified, tap an empty Song cell or double-tap an occupied cell to
-  create a new pattern at the default length. IDs use the selected track's
-  `10`, `20`, `30`… bank; if that bank is full, other IDs are searched.
+- In both modes, tapping an empty Song cell recalls the last used ID;
+  double-tapping an occupied cell selects the first free ID after it,
+  without track banks or wrapping. In Simplified, a newly assigned pristine
+  pattern gets the default length immediately. Existing or shared patterns
+  retain their contents and length.
 - **Playhead** (visible in Simplified mode) chooses between looping the bar
   the cursor views and playing the whole pattern. In **PAT**, playback starts
   at the viewed bar, then continues through and loops the full pattern.
@@ -2360,6 +2673,18 @@ bypass retains the module, configured values, and automation. Parameters are
 byte values: left column 1–4, right column 5–8. Context text shows full names and
 decoded values. Old projects load with both slots OFF.
 
+On track and master FX screens, each active dynamics slot has a meter below
+its parameters. **GR** shows the compressor/limiter's peak gain reduction
+before makeup and wet/dry mixing. Fatclipper also shows **CL**, the strongest
+instantaneous attenuation of either clipping stage, separately from GR.
+OTT shows its low, mid and high bands: `-` is attenuation and `+` is upward
+gain. Each bar spans 0–24 dB; values beyond that fill the bar. Bypassed
+effects do not display a meter.
+
+The chooser's **Mix** category lists Transient, EQ, Compressor, OTT and
+Fatclipper, in that order. **Character** lists Amp, TAPESCAM, Saturation,
+Distortion, Destruction and Bitcrusher.
+
 The navigation display keeps the full F–M–I–P column visible throughout the
 instrument screens, including Insert FX and the instrument pool, and highlights
 the current screen.
@@ -2377,10 +2702,22 @@ the current screen.
 | Phaser | Rate, Depth, Feedback, Mix |
 | Rotary | Speed, Depth, Drive, Mix |
 | Saturation | Drive, Tone, Level, Mix |
+| Fatclipper | Low Cut, Fatness, Color, Ceiling, Release, Input Gain |
+| Transient | Attack, Release, Mix, Attack Sensitivity, Attack Time, Release Sensitivity, Release Time |
+| Amp | Drive, Tone, Cabinet, Output, Mix, Bass, Mid, Treble |
 | Bitcrusher | Bit depth, Rate reduction, Tone, Mix |
 | Destruction | Crush, Rate, Fold, Distort, Saturate, Tone, Mix, Input |
 | Beads | Time, Size, Density, Pitch, Scatter, Feedback, Shape / Freeze, Mix |
 | FORMANT | Mode, Vowel, First formant, Second formant, Resonance, Mix |
+| Clouds Reverb | Time, Damping, LP, HP, Mix, Duck Src |
+| Beads Reverb | Time, Tone, HP, Mix, Duck Src |
+| Ping-Pong Delay | Ticks, Feedback, LP, Mix, Duck Src |
+| Tape Echo | Time, Heads, Feedback, Tone, Flutter, Spring, Mix, Duck Src |
+| Diffusing Echoverb | Ticks, Feedback, Diffuse, Age, HP, LP, Mix, Duck Src |
+
+The insert names deliberately include “Reverb”: **Clouds Reverb** and
+**Beads Reverb** are reverb-only effects, distinct from the granular Clouds and
+Beads effects.
 
 Continuous controls use 00–FF, except FORMANT VOW (00–7F). Bipolar
 controls have an exact neutral at 80. Distortion modes are 00 Density, 01 Drive,
@@ -2429,6 +2766,68 @@ without conversion. Its old parameters are reinterpreted, so an old project
 can sound different or dry until Mix and the stages are edited.
 Saturation and distortion include output level or mix controls for balancing them
 against the unprocessed signal.
+
+Distortion inserts have an Input range of -12 to +24 dB; Saturation
+inserts have a Drive range of 0 to +24 dB. Saturation's drive compensation
+stops increasing above +18 dB so the extra drive does not lower the wet level.
+These ranges also apply to existing inserts and automation: saved bytes are
+unchanged, but their decoded gain increases with the wider ranges.
+
+**Fatclipper** (formerly Finisher) is a creative end-of-chain processor inspired by the combination
+of compression and distortion in a loudness enhancer, not an exact emulation.
+Low Cut removes bass first. Fatness drives linked-stereo peak compression and
+saturation, adding up to 36 dB before the compressor. Color brightens the
+processed signal and has no effect when Fatness is `00`. Input Gain adds up to
+24 dB before a rounded clipper and a linked-stereo limiter. Low Cut `00` is
+off; Ceiling sets the sample-peak limit from
+-12 to 0 dBFS and Release controls recovery from 20 to 500 ms. There is no
+lookahead or true-peak guarantee, and clipping can create audible aliasing.
+Existing Finisher Drive and Clip bytes and their automation now control Fatness
+and Color respectively, so existing projects can sound different; the new
+Input Gain defaults to `00` in existing projects.
+Once the insert's normal enable transition completes, the ceiling applies at
+its output, not necessarily at the final output: master EQ, volume and an
+excluded master sidechain source are applied afterwards. The separate playback
+safety limiter can still lower dense signals. WAV export renders the master
+without that playback safety limiter, so it can sound different at high levels.
+
+**Transient** uses linked stereo detection. Attack and Release are bipolar:
+`80` is neutral, lower values reduce and higher values emphasize the onset or
+decay. Each sensitivity spans 0.25–4x; Attack Time spans 2–200 ms and Release
+Time 20–500 ms. Mix blends the gain change with the dry signal. The former
+Sustain byte and its automation now control Release, so existing settings may
+sound different. On the insert screen, Attack and Release each have their
+Sensitivity and Time grouped below them; the displayed parameter numbers retain
+their original F11–F17/F21–F27 automation addresses.
+
+**Amp** provides a stylized preamp and synthetic cabinet for instruments or
+mixes. Drive increases saturation; Tone sets the cabinet's low-pass cutoff,
+Cabinet selects Off, Classic, Bright, Dark, Bass or Radio. Output balances
+level, and Mix blends with dry. Bass and Treble are shelves at 180 Hz and
+4 kHz; Mid is a bell at 1 kHz. Each ranges from -12 to +12 dB with `80`
+neutral. This is not a model of a specific amp or an impulse-response cabinet;
+strong settings can alias. Cabinet voicings are deliberately radical; even the
+Classic setting sounds different in older projects.
+
+Older projects load with the new Amp EQ neutral and the new Transient detector
+controls at their defaults. Projects saved with either updated insert cannot be
+opened by older versions of the tracker.
+
+The five spatial inserts are separate effects from the existing global reverb
+and delay sends; they can be used together or repeated in either serial slot.
+The chooser groups them under Reverb and Delay (including Diffusing Echoverb).
+Each track and slot has its own effect instance and history.
+Ping-Pong and Diffusing Echoverb use tracker ticks for delay time. Tape Echo's
+Time selects 6, 8, 12, 18, 24, 36 or 48 ticks, and Heads selects one, two or all
+three repeats. Each Mix blends its wet result with the original signal.
+**Duck Src** defaults to **OFF**; choose track 1–8 to make that track's
+pre-insert signal duck only the insert's wet output. The shared curve has a
+5 ms attack and a tempo-scaled release: 100 ms at 125 BPM, 200 ms at 62.5 BPM,
+and 50 ms at 250 BPM. Stereo detection uses the louder channel.
+A silent or unavailable source releases the ducking;
+the dry signal and delay feedback remain unchanged. The same modules and
+controls are available in the two master insert slots. Existing global sends,
+returns and their routing are unchanged.
 
 Track level and tilt EQ precede the inserts, so both affect the signal entering
 compression and distortion. All voices/chord notes on the track feed one insert

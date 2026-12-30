@@ -77,6 +77,34 @@ if [ "$CFW_NAME" = "ArkOS" ] && [ -z "$AUDIODEV" ]; then
   export CCT_AUDIODEV_FALLBACK="plughw:0,0"
 fi
 
+# --- Experimental BananaOS RG DS+ dual panels ---
+# evdev honours SDL_BANANA_PANELS: one wide window over both panels.
+# CCT_VIDEO=off or CCT_DUAL_SCREEN=0 disables this mode.
+device_model=""
+if [ -r /sys/firmware/devicetree/base/model ]; then
+  device_model=$(tr -d '\000' < /sys/firmware/devicetree/base/model)
+fi
+if [ "$device_model" = "Anbernic RG DS Plus" ] &&
+   { [ -f /usr/libexec/banana/one-panel ] || grep -qis banana /etc/os-release 2>/dev/null; }; then
+  if [ "${CCT_VIDEO:-panels}" = "off" ]; then
+    export CCT_DUAL_SCREEN=0
+  fi
+  if [ "${CCT_VIDEO:-panels}" != "off" ] && [ "${CCT_DUAL_SCREEN:-1}" = "1" ]; then
+    export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-evdev}"
+    export SDL_BANANA_PANELS=side
+    export SDL_RENDER_DRIVER="${SDL_RENDER_DRIVER:-software}"
+    export CCT_DUAL_SCREEN=1
+    export CCT_DUAL_LAYOUT=side
+    echo "Banana panels: SDL_BANANA_PANELS=$SDL_BANANA_PANELS SDL_VIDEODRIVER=$SDL_VIDEODRIVER"
+    if [ -f /usr/libexec/banana/one-panel ]; then
+      # dual-screen path: locate bottom backlight, then immediately restore it (no trap)
+      . /usr/libexec/banana/one-panel
+      one_panel_dark top
+      one_panel_restore
+    fi
+  fi
+fi
+
 bind_directories ~/.choochootracker "$CONFDIR/.choochootracker"
 
 $ESUDO chmod +x "./choochootracker.${DEVICE_ARCH}" || exit 1
