@@ -37,10 +37,10 @@ fi
 
 if [[ -f data.tar.gz ]]; then
     pm_message "Installing Call to Power II updates..."
-    if (set -o pipefail; gzip -dc data.tar.gz | tar -xof -); then
+    if (set -o pipefail; gzip -dc data.tar.gz | tar --no-same-owner -xf -); then
         $ESUDO rm -f data.tar.gz
     else
-        pm_message "Error: Extraction failed."
+        pm_message "Could not extract data.tar.gz. Check free space."
         sleep 5
         exit 1
     fi
