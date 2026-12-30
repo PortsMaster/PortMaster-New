@@ -1,0 +1,520 @@
+--- a/runtime/host/pointer.c	2026-12-27 08:28:57.014724906 +0000
++++ b/runtime/host/pointer.c	2026-12-27 08:28:57.019273779 +0000
+@@ -46,6 +46,10 @@
+ // discard) are put back. GLES 2 contexts (a game set to GLES2): the one framebuffer binding, no
+ // rasterizer discard, so no enum is used that the context would reject.
+ #include "glpresent.h"
++extern int odyssey_photo_back(int key, int down);
++extern void odyssey_photo_size(int width, int height);
++extern int odyssey_wingsuit_key(int key, int down);
++extern void odyssey_wingsuit_set_keys(const int *keys, int count);
+ #include "pointer.h"
+ #include "../jni/unityplayer.h"
+ 
+@@ -218,6 +222,24 @@
+ int pointer_init(int width, int height, int *next_id)
+ {
+     P.width = width > 0 ? width : 640; P.height = height > 0 ? height : 480;
++    odyssey_photo_size(P.width, P.height);
++    {
++        const char *wk = getenv("UA_ODYSSEY_WINGSUIT_KEY");
++        if (wk && *wk && strcmp(wk, "0")) {
++            char wb[128], *wsave;
++            int wkeys[8], wn = 0;
++            snprintf(wb, sizeof wb, "%s", wk);
++            for (char *t = strtok_r(wb, ", ", &wsave); t && wn < 8; t = strtok_r(NULL, ", ", &wsave)) {
++                int k = pad_button(t);
++                if (k) wkeys[wn++] = k;
++                else fprintf(stderr, "[wingsuit] UA_ODYSSEY_WINGSUIT_KEY: unknown button %s\n", t);
++            }
++            if (wn) {
++                odyssey_wingsuit_set_keys(wkeys, wn);
++                fprintf(stderr, "[wingsuit] mapped %d button(s) from UA_ODYSSEY_WINGSUIT_KEY=%s\n", wn, wk);
++            }
++        }
++    }
+     const char *km = getenv("UA_KEYMAP");
+     if (km && *km)
+     {
+@@ -252,7 +274,7 @@
+     const char *e = getenv("UA_POINTER");
+     if (!e || !*e || !strcmp(e, "0")) return 0;
+     P.events = !strcasecmp(e, "touch") ? EV_TOUCH : EV_MOUSE;
+-    P.on = 1;
++    P.on = !getenv("UA_POINTER_INITIAL_OFF");
+     const char *mv = getenv("UA_POINTER_MOVE") ? getenv("UA_POINTER_MOVE") : "lstick,dpad";
+     if (strstr(mv, "lstick")) P.move |= MV_LSTICK;
+     if (strstr(mv, "rstick")) P.move |= MV_RSTICK;
+@@ -283,7 +305,7 @@
+     double sx = 0.5, sy = 0.5;
+     if (getenv("UA_POINTER_START")) sscanf(getenv("UA_POINTER_START"), "%lf/%lf", &sx, &sy);
+     px = sx * (P.width - 1); py = sy * (P.height - 1);
+-    draw_x = (int)px; draw_y = (int)py; shown = 1;
++    draw_x = (int)px; draw_y = (int)py; shown = P.on;
+     if (P.events == EV_MOUSE) { P.mouse_dev = (*next_id)++; add_device(P.mouse_dev, "Virtual Mouse", UP_SOURCE_MOUSE); }
+     fprintf(stderr, "[input] pointer mode (%s events): move with%s%s%s, %d buttons, speed %.0f px/s, cursor %s%s\n",
+             P.events == EV_MOUSE ? "mouse" : "touch", P.move & MV_LSTICK ? " lstick" : "", P.move & MV_RSTICK ? " rstick" : "",
+@@ -399,6 +421,8 @@
+ 
+ int pointer_key(int keycode, int down)
+ {
++    if (!P.on && odyssey_photo_back(keycode, down)) return 1;
++    if (!P.on && odyssey_wingsuit_key(keycode, down)) return 1;
+     if (swap_key && keycode == swap_key) { if (down) set_swapped(dstick ? dstick_on : !swapped); return 1; }
+     for (int i = 0; i < nkeymap; i++)
+         if (keymap[i].pad_key == keycode) { key_set(i, down); return 1; }
+--- a/runtime/host/uinav.c	2026-12-27 08:28:57.014724906 +0000
++++ b/runtime/host/uinav.c	2026-12-27 08:28:57.020433463 +0000
+@@ -12,12 +12,109 @@
+ #include "../loader/so_loader.h"
+ 
+ #include <stdint.h>
++#include <stdatomic.h>
++#include "../jni/unityplayer.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
++#include <sys/stat.h>
++#include <fcntl.h>
++#include <unistd.h>
+ 
+ static int g_on;
++static int photo_enabled;
++static atomic_int photo_active, photo_back;
++static int photo_pressed, photo_shutter_pressed;
++static atomic_int photo_preview, photo_shutter;
++static void *photo_manager_type, *photo_state_field, *photo_screen_type;
++static void *photo_current_screen, *photo_is_active;
++static void *photo_find_inactive, *photo_alive;
++static uintptr_t (*photo_handle_new)(void *, int);
++static void *(*photo_handle_get)(uintptr_t);
++static void (*photo_handle_free)(uintptr_t);
++static uintptr_t photo_handle;
++static double photo_next_find;
++static void *photo_sprite_field, *photo_encode;
++static void *photo_find, *photo_dismiss, *photo_get_active, *photo_panel_field;
++static void *(*photo_type)(void *);
++static void *(*photo_type_object)(void *);
++static void *(*photo_field)(void *, const char *);
++static void (*photo_read)(void *, void *, void *);
++static void *(*photo_class)(void *);
++static const char *(*photo_class_name)(void *);
++static int photo_width, photo_height, photo_touch_down;
++static int photo_last_state = -99;
++
++static int wingsuit_enabled, wingsuit_keys[8], wingsuit_nkeys;
++static int wingsuit_held, wingsuit_sent_press, wingsuit_gameplay_state = 5;
++static atomic_int wingsuit_gameplay, wingsuit_press_pending, wingsuit_release_pending;
++static void *wingsuit_btn_type, *wingsuit_on_press;
++static void *wingsuit_player_type, *wingsuit_player_toggle;
++static void *wingsuit_avail_field, *wingsuit_charged_field;
++static void *wingsuit_session_field, *wingsuit_lock_field;
++static uintptr_t wingsuit_mgr_handle, wingsuit_btn_handle, wingsuit_player_handle;
++static double wingsuit_next_mgr_find, wingsuit_next_btn_find, wingsuit_next_player_find;
++static int wingsuit_last_gameplay = -1;
++static int (*wingsuit_field_flags)(void *);
++static void (*wingsuit_static_get)(void *, void *);
++
++void odyssey_wingsuit_set_keys(const int *keys, int count) {
++    wingsuit_nkeys = 0;
++    if (!keys || count <= 0) { wingsuit_enabled = 0; return; }
++    for (int i = 0; i < count && wingsuit_nkeys < 8; i++)
++        wingsuit_keys[wingsuit_nkeys++] = keys[i];
++    wingsuit_enabled = wingsuit_nkeys > 0;
++}
++
++static int wingsuit_key_matches(int key) {
++    for (int i = 0; i < wingsuit_nkeys; i++)
++        if (wingsuit_keys[i] == key) return 1;
++    return 0;
++}
++
++int odyssey_wingsuit_key(int key, int down) {
++    if (!wingsuit_enabled || !wingsuit_key_matches(key)) return 0;
++    if (down) {
++        if (atomic_load(&photo_active) || !atomic_load(&wingsuit_gameplay)) return 0;
++        if (!wingsuit_held) {
++            wingsuit_held = 1;
++            atomic_store(&wingsuit_press_pending, 1);
++        }
++        return 1;
++    }
++    if (!wingsuit_held) return 0;
++    wingsuit_held = 0;
++    atomic_store(&wingsuit_release_pending, 1);
++    return 1;
++}
++
++void odyssey_photo_size(int width, int height) {
++    photo_width = width;
++    photo_height = height;
++}
++
++int odyssey_photo_back(int key, int down) {
++    if (!photo_enabled) return 0;
++    if (key == UP_KEYCODE_BUTTON_A) {
++        if (down && atomic_load(&photo_active) && !atomic_load(&photo_preview)) {
++            photo_shutter_pressed = 1;
++            atomic_store(&photo_shutter, 1);
++        }
++        if (!photo_shutter_pressed) return 0;
++        if (!down) photo_shutter_pressed = 0;
++        return 1;
++    }
++    if (key != UP_KEYCODE_BUTTON_B) return 0;
++    if (down && atomic_load(&photo_active)) {
++        photo_pressed = 1;
++        atomic_store(&photo_back, 1);
++    }
++    if (!photo_pressed) return 0;
++    if (!down) photo_pressed = 0;
++    return 1;
++}
++
+ static int g_state;             // 0 not resolved yet, 1 ready, -1 given up
+ static double g_last;
+ static struct {
+@@ -48,6 +145,7 @@
+ {
+     const char *e = getenv("UA_UI_NAV");
+     g_on = e && *e && strcmp(e, "0");
++    photo_enabled = getenv("UA_ODYSSEY_PHOTO_BACK") != NULL;
+ }
+ 
+ static void *image(const char *name)
+@@ -77,10 +175,110 @@
+         !S(method, "il2cpp_class_get_method_from_name") || !S(invoke, "il2cpp_runtime_invoke") ||
+         !S(unbox, "il2cpp_object_unbox") || !S(array_length, "il2cpp_array_length"))
+     { fprintf(stderr, "[ui] UA_UI_NAV: libil2cpp lacks the API it needs, off\n"); return -1; }
++    if (photo_enabled || wingsuit_enabled) {
++        S(string_chars, "il2cpp_string_chars");
++        *(void **)&photo_type = so_dlsym(h, "il2cpp_class_get_type");
++        *(void **)&photo_type_object = so_dlsym(h, "il2cpp_type_get_object");
++        *(void **)&photo_field = so_dlsym(h, "il2cpp_class_get_field_from_name");
++        *(void **)&photo_read = so_dlsym(h, "il2cpp_field_get_value");
++        *(void **)&photo_class = so_dlsym(h, "il2cpp_object_get_class");
++        *(void **)&photo_class_name = so_dlsym(h, "il2cpp_class_get_name");
++    }
+     S(string_chars, "il2cpp_string_chars"); S(string_length, "il2cpp_string_length");
+ #undef S
+     void *ui = image("UnityEngine.UI"), *core = image("UnityEngine.CoreModule");
+     if (!ui || !core) return 0;                         // not loaded yet: try again later
++    if ((photo_enabled || wingsuit_enabled) && photo_type && photo_type_object && photo_field && photo_read && photo_class && photo_class_name) {
++        void *game = image("Assembly-CSharp");
++        void *manager = game ? I.class_from_name(game, "", "GameStateManager") : NULL;
++        void *photo = game ? I.class_from_name(game, "", "GuiPhotoMode") : NULL;
++        if (wingsuit_enabled) {
++            *(void **)&wingsuit_field_flags = so_dlsym(h, "il2cpp_field_get_flags");
++            *(void **)&wingsuit_static_get = so_dlsym(h, "il2cpp_field_static_get_value");
++        }
++        if ((manager && photo) || wingsuit_enabled) {
++            if (manager) {
++                photo_manager_type = photo_type_object(photo_type(manager));
++                photo_state_field = photo_field(manager, "currentGameState");
++                photo_current_screen = I.method(manager, "get_currentScreen", 0);
++            }
++            if (photo && photo_enabled) {
++                photo_screen_type = photo_type_object(photo_type(photo));
++                photo_panel_field = photo_field(photo, "camButtonPanel");
++                photo_sprite_field = photo_field(photo, "photoSprite");
++                void *conversion = image("UnityEngine.ImageConversionModule");
++                if (conversion) photo_encode = method(conversion, "UnityEngine", "ImageConversion", "EncodeToPNG", 1);
++                photo_dismiss = I.method(photo, "DismissSocialPanel", 0);
++            }
++            void *object = I.class_from_name(core, "UnityEngine", "Object");
++            void *(*methods)(void *, void **) = so_dlsym(h, "il2cpp_class_get_methods");
++            const char *(*name)(void *) = so_dlsym(h, "il2cpp_method_get_name");
++            uint32_t (*count)(void *) = so_dlsym(h, "il2cpp_method_get_param_count");
++            void *(*param)(void *, uint32_t) = so_dlsym(h, "il2cpp_method_get_param");
++            char *(*type_name)(void *) = so_dlsym(h, "il2cpp_type_get_name");
++            void (*release)(void *) = so_dlsym(h, "il2cpp_free");
++            if (methods && name && count && param && type_name) {
++                void *iter = NULL, *candidate;
++                while ((candidate = methods(object, &iter))) {
++                    if (strcmp(name(candidate), "FindObjectOfType") || (count(candidate) != 1 && count(candidate) != 2)) continue;
++                    char *type = type_name(param(candidate, 0));
++                    int match = type && !strcmp(type, "System.Type");
++                    if (release && type) release(type);
++                    if (match && count(candidate) == 1) photo_find = candidate;
++                    if (match && count(candidate) == 2) {
++                        char *second = type_name(param(candidate, 1));
++                        if (second && !strcmp(second, "System.Boolean")) photo_find_inactive = candidate;
++                        if (release && second) release(second);
++                    }
++                }
++            }
++            photo_handle_new = so_dlsym(h, "il2cpp_gchandle_new");
++            photo_handle_get = so_dlsym(h, "il2cpp_gchandle_get_target");
++            photo_handle_free = so_dlsym(h, "il2cpp_gchandle_free");
++            photo_alive = I.method(object, "op_Implicit", 1);
++            photo_get_active = method(core, "UnityEngine", "GameObject", "get_activeInHierarchy", 0);
++            photo_is_active = method(core, "UnityEngine", "Behaviour", "get_isActiveAndEnabled", 0);
++            fprintf(stderr, "[photo] resolve manager=%d state=%d screen=%d panel=%d find=%d dismiss=%d\n",
++                !!photo_manager_type, !!photo_state_field, !!photo_screen_type, !!photo_panel_field, !!photo_find, !!photo_dismiss);
++        }
++        if (wingsuit_enabled && game) {
++            void *manager = I.class_from_name(game, "", "GameStateManager");
++            void *gstate = I.class_from_name(game, "", "GameState");
++            void *ws_btn = I.class_from_name(game, "", "ToggleWingsuit");
++            void *player = I.class_from_name(game, "", "Player");
++            if (manager && !photo_manager_type) {
++                photo_manager_type = photo_type_object(photo_type(manager));
++                photo_state_field = photo_field(manager, "currentGameState");
++            }
++            if (gstate) {
++                void *gf = photo_field(gstate, "Gameplay");
++                if (gf && wingsuit_static_get) {
++                    int32_t gv = 0;
++                    wingsuit_static_get(gf, &gv);
++                    if (gv > 0) wingsuit_gameplay_state = gv;
++                }
++            }
++            if (ws_btn) {
++                wingsuit_btn_type = photo_type_object(photo_type(ws_btn));
++                wingsuit_on_press = I.method(ws_btn, "OnPress", 1);
++            }
++            if (player) {
++                wingsuit_player_type = photo_type_object(photo_type(player));
++                wingsuit_player_toggle = I.method(player, "ToggleWingsuit", 0);
++                wingsuit_avail_field = photo_field(player, "wingsuitAvailable");
++                wingsuit_charged_field = photo_field(player, "wingsuitCharged");
++                wingsuit_session_field = photo_field(player, "wingsuitSessionActive");
++                wingsuit_lock_field = photo_field(player, "wingsuitTrickLock");
++            }
++            fprintf(stderr, "[wingsuit] resolve mgr=%d state=%d gameplay=%d btn=%d onPress=%d player=%d toggle=%d fields=%d%d%d%d\n",
++                !!photo_manager_type, !!photo_state_field, wingsuit_gameplay_state,
++                !!wingsuit_btn_type, !!wingsuit_on_press,
++                !!wingsuit_player_type, !!wingsuit_player_toggle,
++                !!wingsuit_avail_field, !!wingsuit_charged_field,
++                !!wingsuit_session_field, !!wingsuit_lock_field);
++        }
++    }
++    if (!g_on) return 1;
+     M.es_current = method(ui, "UnityEngine.EventSystems", "EventSystem", "get_current", 0);
+     M.es_selected = method(ui, "UnityEngine.EventSystems", "EventSystem", "get_currentSelectedGameObject", 0);
+     M.es_select = method(ui, "UnityEngine.EventSystems", "EventSystem", "SetSelectedGameObject", 1);
+@@ -125,15 +323,222 @@
+     fprintf(stderr, "[ui] selected \"%s\"\n", buf);
+ }
+ 
++static void photo_save(void *screen) {
++    const char *dir = getenv("UA_ODYSSEY_PHOTO_DIR");
++    if (!dir || !photo_sprite_field || !photo_encode || !screen) return;
++    void *sprite = NULL;
++    photo_read(screen, photo_sprite_field, &sprite);
++    if (!sprite) return;
++    void *get_texture = I.method(photo_class(sprite), "get_mainTexture", 0);
++    void *texture = get_texture ? call(get_texture, sprite, NULL) : NULL;
++    if (!texture) {
++        fprintf(stderr, "[photo] no texture, sprite=%s\n", photo_class_name(photo_class(sprite)));
++        return;
++    }
++    void *bytes = call(photo_encode, NULL, texture);
++    if (!bytes) {
++        fprintf(stderr, "[photo] PNG encoding failed\n");
++        return;
++    }
++    uint32_t length = I.array_length(bytes);
++    if (!length) return;
++    mkdir(dir, 0755);
++    char path[1024];
++    time_t stamp = time(NULL);
++    for (int sequence = 0; sequence < 100; sequence++) {
++        snprintf(path, sizeof path, "%s/odyssey-%lld-%02d.png", dir, (long long)stamp, sequence);
++        int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
++        if (fd < 0) continue;
++        const unsigned char *data = (const unsigned char *)bytes + 4 * sizeof(void *);
++        size_t written = 0;
++        while (written < length) {
++            ssize_t n = write(fd, data + written, length - written);
++            if (n <= 0) break;
++            written += (size_t)n;
++        }
++        close(fd);
++        if (written != length) unlink(path);
++        else fprintf(stderr, "[photo] saved %s (%u bytes)\n", path, length);
++        break;
++    }
++}
++
++static void photo_frame(void) {
++    if (!photo_enabled || !photo_find || !photo_screen_type || !photo_manager_type || !photo_state_field) return;
++    float x = photo_width * 0.081f, y = photo_height * 0.58f;
++    if (photo_touch_down) {
++        up_inject_touch(UP_ACTION_UP, 1, NULL, &x, &y);
++        photo_touch_down = 0;
++        return;
++    }
++    void *current = photo_handle && photo_handle_get ? photo_handle_get(photo_handle) : NULL;
++    void *alive = current && photo_alive ? call(photo_alive, NULL, current) : NULL;
++    if (current && photo_alive && (!alive || !*(uint8_t *)I.unbox(alive))) {
++        photo_handle_free(photo_handle);
++        photo_handle = 0;
++        current = NULL;
++    }
++    if (!current && now() >= photo_next_find) {
++        photo_next_find = now() + 2.0;
++        if (photo_find_inactive) {
++            uint8_t include_inactive = 1;
++            void *args[] = { photo_screen_type, &include_inactive };
++            void *exc = NULL;
++            current = I.invoke(photo_find_inactive, NULL, args, &exc);
++            if (exc) current = NULL;
++        } else current = call(photo_find, NULL, photo_screen_type);
++        if (current && photo_handle_new && photo_handle_get && photo_handle_free) {
++            photo_handle = photo_handle_new(current, 0);
++            fprintf(stderr, "[photo] cached screen\n");
++        }
++    }
++
++    const char *screen_name = current ? photo_class_name(photo_class(current)) : "";
++    int active = current && photo_is_active && truth(photo_is_active, current);
++    int state = active ? 16 : -1;
++    if (state != photo_last_state) {
++        fprintf(stderr, "[photo] current screen=%s\n", screen_name);
++        photo_last_state = state;
++    }
++    int previous = atomic_exchange(&photo_active, active);
++    if (previous != active) fprintf(stderr, "[photo] active=%d state=%d\n", active, state);
++    void *screen = current, *panel = NULL;
++    if (active && screen && photo_panel_field) photo_read(screen, photo_panel_field, &panel);
++    int preview = 0;
++    if (panel) {
++        void *klass = photo_class(panel);
++        void *alpha = I.method(klass, "get_alpha", 0);
++        void *result = alpha ? call(alpha, panel, NULL) : NULL;
++        if (result) preview = *(float *)I.unbox(result) < 0.5f;
++        else if (photo_get_active && !strcmp(photo_class_name(klass), "GameObject"))
++            preview = !truth(photo_get_active, panel);
++    }
++    int prev = atomic_exchange(&photo_preview, preview);
++    if (prev != preview) {
++        fprintf(stderr, "[photo] preview=%d panel=%s\n", preview, panel ? photo_class_name(photo_class(panel)) : "");
++        if (preview) photo_save(screen);
++    }
++    if (atomic_exchange(&photo_shutter, 0) && active && !preview) {
++        void *take = I.method(photo_class(current), "TakePicture", 0);
++        if (take) { fprintf(stderr, "[photo] A: shutter\n"); call(take, current, NULL); }
++    }
++    if (!atomic_exchange(&photo_back, 0) || !active) return;
++    if (preview && photo_dismiss) {
++        fprintf(stderr, "[photo] B: dismiss preview\n");
++        call(photo_dismiss, screen, NULL);
++        return;
++    }
++    fprintf(stderr, "[photo] B: resume via touch panel=%s\n", panel ? photo_class_name(photo_class(panel)) : "");
++    up_inject_touch(UP_ACTION_DOWN, 1, NULL, &x, &y);
++    photo_touch_down = 1;
++}
++
++static void *odyssey_cached_object(void *type_obj, uintptr_t *handle, double *next_find, const char *tag) {
++    if (!type_obj) return NULL;
++    void *obj = *handle && photo_handle_get ? photo_handle_get(*handle) : NULL;
++    void *alive = obj && photo_alive ? call(photo_alive, NULL, obj) : NULL;
++    if (obj && photo_alive && (!alive || !*(uint8_t *)I.unbox(alive))) {
++        photo_handle_free(*handle);
++        *handle = 0;
++        obj = NULL;
++    }
++    if (!obj && now() >= *next_find) {
++        *next_find = now() + 1.0;
++        if (photo_find_inactive) {
++            uint8_t include_inactive = 1;
++            void *args[] = { type_obj, &include_inactive };
++            void *exc = NULL;
++            obj = I.invoke(photo_find_inactive, NULL, args, &exc);
++            if (exc) obj = NULL;
++        } else if (photo_find) {
++            obj = call(photo_find, NULL, type_obj);
++        }
++        if (obj && photo_handle_new && photo_handle_get && photo_handle_free) {
++            *handle = photo_handle_new(obj, 0);
++            fprintf(stderr, "[wingsuit] cached %s\n", tag);
++        }
++    }
++    return obj;
++}
++
++static int read_bool_field(void *obj, void *field, int fallback) {
++    if (!obj || !field || !photo_read) return fallback;
++    uint8_t v = 0;
++    photo_read(obj, field, &v);
++    return v != 0;
++}
++
++static void wingsuit_frame(int fast_only) {
++    if (!wingsuit_enabled || !photo_manager_type || !photo_state_field) return;
++    int do_press = atomic_exchange(&wingsuit_press_pending, 0);
++    int do_release = atomic_exchange(&wingsuit_release_pending, 0);
++    if (fast_only && !do_press && !do_release) return;
++
++    int is_static = wingsuit_field_flags && wingsuit_static_get && (wingsuit_field_flags(photo_state_field) & 0x10);
++    void *mgr = is_static ? NULL : odyssey_cached_object(photo_manager_type, &wingsuit_mgr_handle, &wingsuit_next_mgr_find, "GameStateManager");
++    int32_t cur_state = -1;
++    if (is_static) wingsuit_static_get(photo_state_field, &cur_state);
++    else if (mgr && photo_read) photo_read(mgr, photo_state_field, &cur_state);
++    int in_gameplay = (cur_state == wingsuit_gameplay_state) && !atomic_load(&photo_active);
++    atomic_store(&wingsuit_gameplay, in_gameplay);
++    if (in_gameplay != wingsuit_last_gameplay) {
++        fprintf(stderr, "[wingsuit] gameplay=%d (state=%d)\n", in_gameplay, (int)cur_state);
++        wingsuit_last_gameplay = in_gameplay;
++    }
++
++    if (do_press && in_gameplay) {
++        void *btn = odyssey_cached_object(wingsuit_btn_type, &wingsuit_btn_handle, &wingsuit_next_btn_find, "ToggleWingsuit");
++        void *player = odyssey_cached_object(wingsuit_player_type, &wingsuit_player_handle, &wingsuit_next_player_find, "Player");
++        int btn_active = btn && photo_is_active && truth(photo_is_active, btn);
++        int avail = read_bool_field(player, wingsuit_avail_field, 1);
++        int charged = read_bool_field(player, wingsuit_charged_field, 1);
++        int session = read_bool_field(player, wingsuit_session_field, 0);
++        int lock = read_bool_field(player, wingsuit_lock_field, 0);
++        int can_toggle = (!player) || (avail && !lock && (charged || session));
++        fprintf(stderr, "[wingsuit] press state=%d btn=%d active=%d player=%d avail=%d charged=%d session=%d lock=%d\n",
++            (int)cur_state, !!btn, btn_active, !!player, avail, charged, session, lock);
++        if (can_toggle && btn_active && wingsuit_on_press) {
++            uint8_t pressed = 1;
++            void *args[] = { &pressed };
++            void *exc = NULL;
++            I.invoke(wingsuit_on_press, btn, args, &exc);
++            if (!exc) wingsuit_sent_press = 1;
++            else fprintf(stderr, "[wingsuit] OnPress(true) threw exception\n");
++        } else if (can_toggle && player && wingsuit_player_toggle) {
++            void *exc = NULL;
++            I.invoke(wingsuit_player_toggle, player, NULL, &exc);
++            if (exc) fprintf(stderr, "[wingsuit] Player.ToggleWingsuit() threw exception\n");
++        }
++    }
++
++    if (do_release && wingsuit_sent_press) {
++        wingsuit_sent_press = 0;
++        void *btn = odyssey_cached_object(wingsuit_btn_type, &wingsuit_btn_handle, &wingsuit_next_btn_find, "ToggleWingsuit");
++        if (btn && wingsuit_on_press) {
++            uint8_t pressed = 0;
++            void *args[] = { &pressed };
++            void *exc = NULL;
++            I.invoke(wingsuit_on_press, btn, args, &exc);
++            if (exc) fprintf(stderr, "[wingsuit] OnPress(false) threw exception\n");
++        }
++    }
++}
++
+ void uinav_frame(void *user)
+ {
+     (void)user;
+-    if (!g_on || g_state < 0) return;
++    if ((!g_on && !photo_enabled && !wingsuit_enabled) || g_state < 0) return;
++    if (g_state == 1 && (atomic_load(&wingsuit_press_pending) || atomic_load(&wingsuit_release_pending))) {
++        wingsuit_frame(1);
++    }
+     double t = now();
+     if (t - g_last < 0.1) return;
+     g_last = t;
+     if (!g_state && !(g_state = resolve())) return;
+     if (g_state < 0) return;
++    photo_frame();
++    wingsuit_frame(0);
++    if (!g_on) return;
+ 
+     void *es = call(M.es_current, NULL, NULL);
+     if (!es) return;
