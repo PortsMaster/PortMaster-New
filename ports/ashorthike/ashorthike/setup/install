@@ -1,0 +1,284 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+root="$PWD"
+GAMEDIR="${GAMEDIR:-$root}"
+
+run_setup() {
+  local _FAILED=0
+
+  fail() {
+    _FAILED=1
+    echo "PATCH_FAIL_MSG:$1"
+    echo "Setup failed: $1"
+    echo "Patching process failed!"
+    exit 1
+  }
+
+  on_exit() {
+    local rc=$?
+    if [ "$rc" -ne 0 ] && [ "$_FAILED" = 0 ]; then
+      echo "PATCH_FAIL_MSG:First-time setup stopped unexpectedly (exit $rc). See ashorthike/patchlog.txt."
+      echo "Setup failed unexpectedly (exit $rc)."
+      echo "Patching process failed!"
+    fi
+  }
+  trap on_exit EXIT
+
+  local arch
+  arch=$(uname -m 2>/dev/null || echo "unknown")
+  echo "=== $(date) A Short Hike setup ==="
+  echo "env: cfw='${CFW_NAME:-unknown}' device='${DEVICE_NAME:-unknown}' arch='$arch' dir='$root'"
+
+  if [ "$arch" != "aarch64" ]; then
+    fail "Unsupported CPU architecture '$arch' (requires 64-bit aarch64)."
+  fi
+
+  local py=""
+  if command -v python3 >/dev/null 2>&1; then
+    py=$(command -v python3)
+  else
+    local cand
+    for cand in /opt/python/bin/python3 /usr/bin/python3 /usr/local/bin/python3; do
+      if [ -x "$cand" ]; then
+        py="$cand"
+        break
+      fi
+    done
+  fi
+  [ -n "$py" ] || fail "python3 is missing on this system (required to patch game assemblies)."
+
+  if ! "$py" -c "import hashlib, pathlib, struct, sys" 2>/dev/null; then
+    if [ -d /opt/python/lib ]; then
+      export LD_LIBRARY_PATH="/opt/python/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    fi
+    if ! "$py" -c "import hashlib, pathlib, struct, sys"; then
+      fail "python3 ($py) failed to run or lacks required stdlib modules (hashlib/pathlib/struct)."
+    fi
+  fi
+
+  local glibc_ver=""
+  glibc_ver=$("$py" -c "
+import ctypes, ctypes.util
+try:
+    libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6')
+    libc.gnu_get_libc_version.restype = ctypes.c_char_p
+    print(libc.gnu_get_libc_version().decode())
+except Exception:
+    pass
+" 2>/dev/null || true)
+  if [ -z "$glibc_ver" ]; then
+    glibc_ver=$(ldd --version 2>&1 | sed -n '1s/.* \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' || true)
+  fi
+
+  local free_mb=""
+  free_mb=$("$py" -c "import shutil; print(shutil.disk_usage('.').free // (1024 * 1024))" 2>/dev/null || echo "")
+  local fs_type=""
+  fs_type=$("$py" -c "
+import pathlib, sys
+p = str(pathlib.Path(sys.argv[1]).resolve())
+best = ('', '?')
+for line in pathlib.Path('/proc/mounts').read_text().splitlines():
+    parts = line.split()
+    if len(parts) >= 3 and (p == parts[1] or p.startswith(parts[1].rstrip('/') + '/') or parts[1] == '/'):
+        if len(parts[1]) >= len(best[0]):
+            best = (parts[1], parts[2])
+print(best[1])
+" "$root" 2>/dev/null || echo "?")
+  echo "host: glibc='${glibc_ver:-unknown}' min_glibc='2.30' python='$py ($("$py" --version 2>&1 || true))' fs='${fs_type:-?}' free='${free_mb:-?}MB'"
+
+  if [ -n "$glibc_ver" ]; then
+    local glibc_ok=""
+    glibc_ok=$("$py" -c "
+v = tuple(int(x) for x in '$glibc_ver'.split('.')[:2])
+print('1' if v >= (2, 30) else '0')
+" 2>/dev/null || echo "1")
+    if [ "$glibc_ok" = "0" ]; then
+      fail "System glibc $glibc_ver is older than minimum required 2.30. Update CFW before installing."
+    fi
+  fi
+
+  echo "== Step 1/5: Checking game data"
+
+  local data=""
+  if [[ -n "${1:-}" ]]; then
+    data="$1"
+  elif [[ -f "$root/gamedata/AShortHike_Data/Managed/Assembly-CSharp.dll" ]]; then
+    data="$root/gamedata/AShortHike_Data"
+  elif [[ -f "$root/gamedata/Managed/Assembly-CSharp.dll" ]]; then
+    data="$root/gamedata"
+  else
+    local found_asm=""
+    found_asm=$(find "$root/gamedata" -maxdepth 4 -path '*/Managed/Assembly-CSharp.dll' -print -quit 2>/dev/null || true)
+    data="${found_asm:+$(dirname "$(dirname "$found_asm")")}"
+  fi
+
+  # Without game files, look for a GOG Linux installer to unpack.
+  local gog_dir="$root/setup/gog-unpacked" gog_tmp="$root/setup/gog.tmp"
+  local installers=() need_mb=900
+  if [[ -z "$data" ]]; then
+    local f
+    for f in "$root"/gamedata/*.sh; do
+      [[ ! -f "$f" ]] || installers+=("$f")
+    done
+    # The unpacked game takes about 300 MB on top of the conversion.
+    [[ "${#installers[@]}" -eq 0 ]] || need_mb=1200
+  fi
+
+  if [[ -n "$free_mb" && "$free_mb" -lt "$need_mb" ]]; then
+    fail "Not enough free storage (${free_mb} MB free on ${fs_type:-storage}, need at least $need_mb MB during setup)."
+  fi
+
+  if [[ "${#installers[@]}" -gt 0 ]]; then
+    local sevenzip="${controlfolder:-}/7zzs.aarch64" installer
+    [[ -f "$sevenzip" ]] || fail "PortMaster's 7-Zip (7zzs.aarch64) is missing. Update PortMaster."
+    chmod +x "$sevenzip" 2>/dev/null || true
+    for installer in "${installers[@]}"; do
+      echo "Unpacking ${installer##*/} (this can take a minute)..."
+      rm -rf "$gog_tmp"
+      local rc=0
+      # The installer is a shell script with a ZIP appended, hence -tzip.
+      "$sevenzip" x -y -aoa -tzip -bso0 -bsp0 "$installer" "data/noarch/game/AShortHike_Data/*" -o"$gog_tmp" </dev/null || rc=$?
+      if [[ "$rc" -ne 0 ]]; then
+        rm -rf "$gog_tmp"
+        fail "Could not unpack ${installer##*/} (7-Zip exit $rc). The download may be damaged, or the card full."
+      fi
+      if [[ -f "$gog_tmp/data/noarch/game/AShortHike_Data/Managed/Assembly-CSharp.dll" ]]; then
+        # Move into place only when complete, so an interrupted run starts over.
+        rm -rf "$gog_dir"
+        mv "$gog_tmp/data/noarch/game" "$gog_dir" || fail "Failed moving the unpacked game files into place."
+        data="$gog_dir/AShortHike_Data"
+      fi
+      rm -rf "$gog_tmp"
+      [[ -z "$data" ]] || break
+    done
+    [[ -n "$data" ]] || fail "The .sh file in ports/ashorthike/gamedata is not the A Short Hike Linux installer from GOG."
+  fi
+  data="${data:-$root/gamedata/AShortHike_Data}"
+  local work="$root/setup/work"
+  local player="${2:-$root/donor/unity-2021.3.45f2-android-player-arm64}"
+  local donor_apk="$root/donor/donor-2021.3.45f2-il2cpp-arm64.apk"
+
+  if [[ ! -f "$data/Managed/Assembly-CSharp.dll" ]]; then
+    fail "No game files found. Put the GOG Linux installer (.sh) or the Steam AShortHike_Data folder in ports/ashorthike/gamedata."
+  fi
+  if [[ ! -f "$data/Managed/Unity.Addressables.dll" || ! -f "$data/Managed/Unity.InputSystem.dll" ]]; then
+    fail "Incomplete Managed DLLs in $data/Managed (copy the game files again)."
+  fi
+  if [[ ! -f "$data/globalgamemanagers" ]]; then
+    fail "Incomplete game data ($data/globalgamemanagers missing)."
+  fi
+
+  local mono_etc="$data/MonoBleedingEdge/etc/mono"
+  if [[ ! -d "$mono_etc" && -d "$root/gamedata/MonoBleedingEdge/etc/mono" ]]; then
+    mono_etc="$root/gamedata/MonoBleedingEdge/etc/mono"
+  elif [[ ! -d "$mono_etc" && -d "$(dirname "$data")/MonoBleedingEdge/etc/mono" ]]; then
+    mono_etc="$(dirname "$data")/MonoBleedingEdge/etc/mono"
+  fi
+  [[ -d "$mono_etc" ]] || fail "Missing MonoBleedingEdge/etc/mono in the game files."
+
+  local req_tool
+  for req_tool in setup/pmu setup/asmpatch setup/convert.json setup/prefer_gamepad.py setup/use_linux_audio_catalog.py; do
+    [[ -f "$root/$req_tool" ]] || fail "Missing setup helper ($req_tool). Reinstall the port ZIP."
+  done
+  chmod +x setup/pmu setup/asmpatch 2>/dev/null || true
+
+  mkdir -p "$work/patches" "$work/input"
+  if [[ ! -f "$player/player.json" ]]; then
+    [[ -f "$donor_apk" ]] || fail "Missing Unity 2021.3.45f2 donor APK (donor/donor-2021.3.45f2-il2cpp-arm64.apk)."
+    echo "== Step 2/5: Unpacking Unity 2021.3.45f2 Android player"
+    player="$work/donor-player"
+    local rc=0
+    setup/pmu player donor 2021.3.45f2 "$player" --backend il2cpp --abi arm64-v8a --managed --apk "$donor_apk" || rc=$?
+    [ "$rc" -eq 0 ] || fail "Could not unpack Unity 2021.3.45f2 donor player (pmu exit $rc; see patchlog.txt)."
+  else
+    echo "== Step 2/5: Using provided Unity 2021.3.45f2 Android player"
+  fi
+
+  local playerlibs="$player/Variations/il2cpp/Release/Libs/arm64-v8a"
+  if [[ ! -f "$player/player.json" ||
+        ! -f "$playerlibs/libunity.so" || ! -f "$playerlibs/libmain.so" ||
+        ! -f "$player/Variations/il2cpp/Managed/UnityEngine.CoreModule.dll" ]]; then
+    fail "Incomplete Unity 2021.3.45f2 Android player files."
+  fi
+
+  echo "== Step 3/5: Patching game assemblies"
+  local acs_info ua_info
+  acs_info=$("$py" -c "import hashlib, pathlib, sys; b=pathlib.Path(sys.argv[1]).read_bytes(); print(f'size={len(b)} sha256={hashlib.sha256(b).hexdigest()}')" "$data/Managed/Assembly-CSharp.dll" 2>/dev/null || echo "stat_failed")
+  ua_info=$("$py" -c "import hashlib, pathlib, sys; b=pathlib.Path(sys.argv[1]).read_bytes(); print(f'size={len(b)} sha256={hashlib.sha256(b).hexdigest()}')" "$data/Managed/Unity.Addressables.dll" 2>/dev/null || echo "stat_failed")
+  echo "  Assembly-CSharp.dll: $acs_info"
+  echo "  Unity.Addressables.dll: $ua_info"
+
+  echo "  [3a] prefer_gamepad.py"
+  local rc=0
+  "$py" -u setup/prefer_gamepad.py "$data/Managed/Assembly-CSharp.dll" "$work/patches/Assembly-CSharp.dll" || rc=$?
+  [ "$rc" -eq 0 ] || fail "Failed patching Assembly-CSharp.dll (exit $rc; requires GOG Linux 1.10.1 (85630) or Steam depot 1055543 manifest 149383706910377774)."
+
+  echo "  [3b] use_linux_audio_catalog.py"
+  rc=0
+  "$py" -u setup/use_linux_audio_catalog.py "$data/Managed/Unity.Addressables.dll" "$work/patches/Unity.Addressables.dll" || rc=$?
+  [ "$rc" -eq 0 ] || fail "Failed patching Unity.Addressables.dll (exit $rc; requires GOG Linux 1.10.1 (85630) or Steam depot 1055543 manifest 149383706910377774)."
+
+  echo "  [3c] asmpatch"
+  rc=0
+  setup/asmpatch --only=inputsystem-android --no-optimize "$data/Managed" "$work/input" || rc=$?
+  [ "$rc" -eq 0 ] || fail "Failed patching Unity.InputSystem.dll (asmpatch exit $rc; see patchlog.txt)."
+
+  echo "== Step 4/5: Converting shaders and textures"
+  # A retry may use another store's build; discard any conversion of different assemblies.
+  if [[ -f "$work/.prepared" ]] &&
+     { ! cmp -s "$data/Managed/Assembly-CSharp.dll" "$work/game/Managed/Assembly-CSharp.dll" ||
+       ! cmp -s "$data/Managed/Unity.Addressables.dll" "$work/game/Managed/Unity.Addressables.dll"; }; then
+    rm -f "$work/.prepared"
+  fi
+  if [[ ! -f "$work/.prepared" ]]; then
+    rm -rf "$work/game"
+    mkdir -p "$work/game"
+    cp -r "$data/." "$work/game" || fail "Failed copying game data (is the card full?)."
+    sync
+    touch "$work/.prepared"
+  fi
+
+  while :; do
+    local j="$work/game/.pmunity.json"
+    local n
+    n=$(setup/pmu journal-files "$j" 2>/dev/null || echo 0)
+    rc=0
+    setup/pmu convert "$work/game" --config setup/convert.json || rc=$?
+    if [[ "$rc" -eq 0 ]]; then
+      break
+    elif [[ "$rc" -eq 137 ]] && [[ "$(setup/pmu journal-files "$j" 2>/dev/null || echo 0)" -gt "$n" ]]; then
+      echo "Conversion interrupted (out of memory?); resuming from journal..."
+      continue
+    else
+      fail "Converting A Short Hike assets failed (pmu exit $rc; see patchlog.txt)."
+    fi
+  done
+
+  echo "== Step 5/5: Packing and installing player"
+  rc=0
+  setup/pmu android-data --src "$work/game" --pkg "$player" --out "$work/android" \
+    --zip-dir "$work/player" --name AShortHike --package com.pmunity.ashorthike \
+    --mono64 --mono-etc "$mono_etc" --pack all \
+    --managed-file "$work/patches/Assembly-CSharp.dll" \
+    --managed-file "$work/patches/Unity.Addressables.dll" \
+    --managed-file "$work/input/Unity.InputSystem.dll" || rc=$?
+  [ "$rc" -eq 0 ] || fail "Packing Android player data failed (pmu exit $rc; is the card full? See patchlog.txt)."
+
+  mkdir -p "$work/player/lib"
+  cp "$playerlibs/libmain.so" "$playerlibs/libunity.so" lib/*.so "$work/player/lib/" \
+    || fail "Failed copying runtime libraries."
+  rm -rf "$root/player"
+  mv "$work/player" "$root/player" || fail "Failed moving player directory into place."
+  sync
+  touch "$root/player/.ready" || fail "Failed writing player/.ready marker."
+  sync
+  # The unpacked GOG copy is no longer needed; the installer itself is kept.
+  rm -rf "$work" "$gog_dir"
+  echo "== Setup complete!"
+}
+
+set +e
+( run_setup "$@" ) 2>&1 | tee "$GAMEDIR/patchlog.txt"
+exit "${PIPESTATUS[0]}"
