@@ -27,5 +27,3 @@ On Ubuntu 22.04 with AArch64 GCC, autotools, flex, byacc, unzip and ARM64 SDL2, 
     make -j14
     aarch64-linux-gnu-strip -o ctp2.aarch64 ctp2_code/ctp/ctp2
     tar czf data.tar.gz ctp2_data
-
-Copy the binary and archive to the port and ctp2_code/mapgen/.libs/*.so to dll/map.
