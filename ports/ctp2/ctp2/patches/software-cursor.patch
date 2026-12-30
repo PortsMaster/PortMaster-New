@@ -1,0 +1,150 @@
+diff --git a/ctp2_code/ui/aui_sdl/aui_sdlmouse.cpp b/ctp2_code/ui/aui_sdl/aui_sdlmouse.cpp
+index 04c9cb2..83780cc 100644
+--- a/ctp2_code/ui/aui_sdl/aui_sdlmouse.cpp
++++ b/ctp2_code/ui/aui_sdl/aui_sdlmouse.cpp
+@@ -352,28 +352,8 @@ void aui_SDLMouse::ProcessAnimation()
+ 
+ void aui_SDLMouse::ActivateCursor(aui_Cursor *cursor)
+ {
+-	if (cursor != m_currentCursor)
+-	{
+-		aui_Surface *cursorSurface = cursor->TheSurface();
+-		aui_SDLSurface *sdlCursorSurface = dynamic_cast<aui_SDLSurface *>(cursorSurface);
+-		if (sdlCursorSurface != NULL)
+-		{
+-			POINT hotspot;
+-			cursor->GetHotspot(hotspot);
+-			SDL_Cursor *sdlCursor = SDL_CreateColorCursor(sdlCursorSurface->GetSDLSurface(), hotspot.x, hotspot.y);
+-			if (sdlCursor != NULL)
+-			{
+-				SDL_Cursor *currentSDLCursor = SDL_GetCursor();
+-				SDL_SetCursor(sdlCursor);
+-				if (currentSDLCursor)
+-				{
+-					SDL_FreeCursor(currentSDLCursor);
+-				}
+-
+-				m_currentCursor = cursor;
+-			}
+-		}
+-	}
++	// The renderer draws the game cursor on handhelds without a system pointer.
++	m_currentCursor = cursor;
+ }
+ 
+ AUI_ERRCODE	aui_SDLMouse::BltWindowToPrimary(aui_Window *window)
+diff --git a/ctp2_code/ui/aui_sdl/aui_sdlui.cpp b/ctp2_code/ui/aui_sdl/aui_sdlui.cpp
+index a5f25a6..d3683fc 100644
+--- a/ctp2_code/ui/aui_sdl/aui_sdlui.cpp
++++ b/ctp2_code/ui/aui_sdl/aui_sdlui.cpp
+@@ -189,6 +189,7 @@ AUI_ERRCODE aui_SDLUI::CreateNativeScreen( BOOL useExclusiveMode )
+ 	}
+ 
+ 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
++	SDL_ShowCursor(SDL_DISABLE);
+ 	SDL_RenderSetLogicalSize(m_SDLRenderer, m_width, m_height);
+ 	m_SDLTexture = SDL_CreateTexture(m_SDLRenderer, aui_SDLSurface::TransformSurfacePixelFormatToSDL(m_pixelFormat),
+ 		SDL_TEXTUREACCESS_STREAMING, m_width, m_height);
+@@ -216,6 +217,9 @@ AUI_ERRCODE aui_SDLUI::CreateNativeScreen( BOOL useExclusiveMode )
+ 
+ aui_SDLUI::~aui_SDLUI( void )
+ {
++	if (m_pointer) SDL_DestroyTexture(m_pointer);
++	m_pointer = nullptr;
++	m_pointerSource = nullptr;
+ 	DestroyMapLayer();
+ 	if (m_SDLTexture) {
+ 		SDL_DestroyTexture(m_SDLTexture);
+@@ -392,6 +396,13 @@ aui_MovieManager* aui_SDLUI::CreateMovieManager( void )
+ 	return new aui_SDLMovieManager(m_SDLRenderer, m_SDLTexture, windowWidth, windowHeight);
+ }
+ 
++void aui_SDLUI::PresentWithCursor()
++{
++	if (m_pointer)
++		SDL_RenderCopy(m_SDLRenderer, m_pointer, nullptr, &m_pointerRect);
++	SDL_RenderPresent(m_SDLRenderer);
++}
++
+ AUI_ERRCODE aui_SDLUI::SDLDrawScreen( void )
+ {
+ 	Assert(m_primary);
+@@ -403,7 +414,38 @@ AUI_ERRCODE aui_SDLUI::SDLDrawScreen( void )
+ 	// in case something drew past us.
+ 	static const Uint32 k_REFRESH_TICKS = 1000;
+ 	Uint32 now = SDL_GetTicks();
+-	if (!m_screenChanged && now - m_lastPresent < k_REFRESH_TICKS)
++	// Mouse events already use the logical coordinates of the game.
++	aui_Cursor *cursor = m_mouse ? m_mouse->GetCurrentCursor() : nullptr;
++	int x = m_mouse ? m_mouse->X() : 0;
++	int y = m_mouse ? m_mouse->Y() : 0;
++	bool moved = x != m_pointerX || y != m_pointerY || cursor != m_pointerSource;
++	if (cursor != m_pointerSource)
++	{
++		if (m_pointer) SDL_DestroyTexture(m_pointer);
++		m_pointer = nullptr;
++		m_pointerSource = cursor;
++		auto *surface = cursor ? dynamic_cast<aui_SDLSurface *>(cursor->TheSurface()) : nullptr;
++		if (surface)
++		{
++			m_pointer = SDL_CreateTextureFromSurface(m_SDLRenderer, surface->GetSDLSurface());
++			if (m_pointer)
++			{
++				SDL_SetTextureBlendMode(m_pointer, SDL_BLENDMODE_BLEND);
++				SDL_QueryTexture(m_pointer, nullptr, nullptr, &m_pointerRect.w, &m_pointerRect.h);
++			}
++			else fprintf(stderr, "Cursor texture failed: %s\n", SDL_GetError());
++		}
++	}
++	if (m_pointer && moved)
++	{
++		POINT hotspot;
++		cursor->GetHotspot(hotspot);
++		m_pointerRect.x = x - hotspot.x;
++		m_pointerRect.y = y - hotspot.y;
++	}
++	m_pointerX = x;
++	m_pointerY = y;
++	if (!moved && !m_screenChanged && now - m_lastPresent < k_REFRESH_TICKS)
+ 	{
+ 		return AUI_ERRCODE_OK;
+ 	}
+@@ -414,7 +456,7 @@ AUI_ERRCODE aui_SDLUI::SDLDrawScreen( void )
+ 
+ 	if (DrawMapLayer())
+ 	{
+-		SDL_RenderPresent(m_SDLRenderer);
++		PresentWithCursor();
+ 		return AUI_ERRCODE_OK;
+ 	}
+ 
+@@ -432,7 +474,7 @@ AUI_ERRCODE aui_SDLUI::SDLDrawScreen( void )
+ #if !defined(WIN32)
+ 	if (errcode < 0) std::cerr << "SDL error: " << SDL_GetError() << std::endl;
+ #endif
+-	SDL_RenderPresent(m_SDLRenderer);
++	PresentWithCursor();
+ 
+ 	if (errcode < 0)
+ 		return AUI_ERRCODE_SURFACEFAILURE;
+diff --git a/ctp2_code/ui/aui_sdl/aui_sdlui.h b/ctp2_code/ui/aui_sdl/aui_sdlui.h
+index a47fe48..96b03e8 100644
+--- a/ctp2_code/ui/aui_sdl/aui_sdlui.h
++++ b/ctp2_code/ui/aui_sdl/aui_sdlui.h
+@@ -1,3 +1,4 @@
++class aui_Cursor;
+ //----------------------------------------------------------------------------
+ //
+ // Project      : Call To Power 2
+@@ -91,6 +92,11 @@ class aui_SDLUI : public aui_UI, public aui_SDL
+ 
+ protected:
+ 	void DestroyMapLayer();
++	void PresentWithCursor();
++	SDL_Texture *m_pointer = nullptr;
++	aui_Cursor *m_pointerSource = nullptr;
++	SDL_Rect m_pointerRect = {};
++	int m_pointerX = -1, m_pointerY = -1;
+ 	bool DrawMapLayer();
+ 
+ 	SDL_Window *m_SDLWindow;

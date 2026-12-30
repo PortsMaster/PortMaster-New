@@ -1,0 +1,323 @@
+diff --git a/ctp2_code/ui/aui_sdl/aui_sdlmouse.cpp b/ctp2_code/ui/aui_sdl/aui_sdlmouse.cpp
+index 04c9cb2..83780cc 100644
+--- a/ctp2_code/ui/aui_sdl/aui_sdlmouse.cpp
++++ b/ctp2_code/ui/aui_sdl/aui_sdlmouse.cpp
+@@ -352,28 +352,8 @@ void aui_SDLMouse::ProcessAnimation()
+ 
+ void aui_SDLMouse::ActivateCursor(aui_Cursor *cursor)
+ {
+-	if (cursor != m_currentCursor)
+-	{
+-		aui_Surface *cursorSurface = cursor->TheSurface();
+-		aui_SDLSurface *sdlCursorSurface = dynamic_cast<aui_SDLSurface *>(cursorSurface);
+-		if (sdlCursorSurface != NULL)
+-		{
+-			POINT hotspot;
+-			cursor->GetHotspot(hotspot);
+-			SDL_Cursor *sdlCursor = SDL_CreateColorCursor(sdlCursorSurface->GetSDLSurface(), hotspot.x, hotspot.y);
+-			if (sdlCursor != NULL)
+-			{
+-				SDL_Cursor *currentSDLCursor = SDL_GetCursor();
+-				SDL_SetCursor(sdlCursor);
+-				if (currentSDLCursor)
+-				{
+-					SDL_FreeCursor(currentSDLCursor);
+-				}
+-
+-				m_currentCursor = cursor;
+-			}
+-		}
+-	}
++	// The renderer draws the game cursor on handhelds without a system pointer.
++	m_currentCursor = cursor;
+ }
+ 
+ AUI_ERRCODE	aui_SDLMouse::BltWindowToPrimary(aui_Window *window)
+diff --git a/ctp2_code/ui/aui_sdl/aui_sdlmovie.cpp b/ctp2_code/ui/aui_sdl/aui_sdlmovie.cpp
+index 973c597..fee8a06 100644
+--- a/ctp2_code/ui/aui_sdl/aui_sdlmovie.cpp
++++ b/ctp2_code/ui/aui_sdl/aui_sdlmovie.cpp
+@@ -25,6 +25,7 @@ extern "C" {
+ #error "Movies need FFmpeg 5.1 or later; configure without --enable-ffmpeg4movies for older FFmpeg"
+ #endif
+ #include <SDL2/SDL.h>
++#include <SDL2/SDL_mixer.h>
+ #include "profileDB.h"
+ #include "aui_sdlsurface.h"
+ #include "aui_ui.h"
+@@ -239,7 +240,7 @@ static AVPacket flush_pkt;
+ 
+ static SDL_Renderer *renderer = NULL;
+ static SDL_Texture *background = NULL;
+-static SDL_AudioDeviceID audio_dev;
++
+ 
+ static const struct TextureFormatEntry {
+ 	enum AVPixelFormat format;
+@@ -588,10 +589,14 @@ static Frame *frame_queue_peek_writable(FrameQueue *f)
+ 	return &f->queue[f->windex];
+ }
+ 
+-static Frame *frame_queue_peek_readable(FrameQueue *f)
++static Frame *frame_queue_peek_readable(FrameQueue *f, bool wait = true)
+ {
+ 	/* wait until we have a readable a new frame */
+ 	SDL_LockMutex(f->mutex);
++	if (!wait && f->size <= f->rindex_shown) {
++		SDL_UnlockMutex(f->mutex);
++		return NULL;
++	}
+ 	while (f->size - f->rindex_shown <= 0 &&
+ 		   !f->pktq->abort_request) {
+ 		SDL_CondWait(f->cond, f->mutex);
+@@ -820,7 +825,7 @@ static void stream_component_close(VideoState *is, int stream_index)
+ 	switch (codecpar->codec_type) {
+ 		case AVMEDIA_TYPE_AUDIO:
+ 			decoder_abort(&is->auddec, &is->sampq);
+-			SDL_CloseAudioDevice(audio_dev);
++			Mix_HookMusic(NULL, NULL);
+ 			decoder_destroy(&is->auddec);
+ 			swr_free(&is->swr_ctx);
+ 			av_freep(&is->audio_buf1);
+@@ -1365,7 +1370,7 @@ static int audio_decode_frame(VideoState *is)
+ 		return -1;
+ 
+ 	do {
+-		if (!(af = frame_queue_peek_readable(&is->sampq)))
++		if (!(af = frame_queue_peek_readable(&is->sampq, false)))
+ 			return -1;
+ 		frame_queue_next(&is->sampq);
+ 	} while (af->serial != is->audioq.serial);
+@@ -1497,80 +1502,25 @@ static void sdl_audio_callback(void *opaque, Uint8 *stream, int len)
+ 	}
+ }
+ 
+-static int audio_open(void *opaque, AVChannelLayout *wanted_channel_layout, int wanted_sample_rate, struct AudioParams *audio_hw_params)
++// Use the mixer already opened by SoundManager. Handheld backends may
++// allow only a single playback device.
++static int audio_open(AudioParams *audio_hw_params)
+ {
+-	SDL_AudioSpec wanted_spec, spec;
+-	const char *env;
+-	static const int next_nb_channels[] = {0, 0, 1, 6, 2, 6, 4, 6};
+-	static const int next_sample_rates[] = {0, 44100, 48000, 96000, 192000};
+-	int next_sample_rate_idx = FF_ARRAY_ELEMS(next_sample_rates) - 1;
+-	int wanted_nb_channels = wanted_channel_layout->nb_channels;
+-
+-	env = SDL_getenv("SDL_AUDIO_CHANNELS");
+-	if (env) {
+-		wanted_nb_channels = atoi(env);
+-		av_channel_layout_uninit(wanted_channel_layout);
+-		av_channel_layout_default(wanted_channel_layout, wanted_nb_channels);
+-	}
+-	if (wanted_channel_layout->order != AV_CHANNEL_ORDER_NATIVE) {
+-		av_channel_layout_uninit(wanted_channel_layout);
+-		av_channel_layout_default(wanted_channel_layout, wanted_nb_channels);
+-	}
+-	wanted_nb_channels = wanted_channel_layout->nb_channels;
+-	wanted_spec.channels = wanted_nb_channels;
+-	wanted_spec.freq = wanted_sample_rate;
+-	if (wanted_spec.freq <= 0 || wanted_spec.channels <= 0) {
+-		av_log(NULL, AV_LOG_ERROR, "Invalid sample rate or channel count!\n");
+-		return -1;
+-	}
+-	while (next_sample_rate_idx && next_sample_rates[next_sample_rate_idx] >= wanted_spec.freq)
+-		next_sample_rate_idx--;
+-	wanted_spec.format = AUDIO_S16SYS;
+-	wanted_spec.silence = 0;
+-	wanted_spec.samples = FFMAX(SDL_AUDIO_MIN_BUFFER_SIZE, 2 << av_log2(wanted_spec.freq / SDL_AUDIO_MAX_CALLBACKS_PER_SEC));
+-	wanted_spec.callback = sdl_audio_callback;
+-	wanted_spec.userdata = opaque;
+-	while (!(audio_dev = SDL_OpenAudioDevice(NULL, 0, &wanted_spec, &spec, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE | SDL_AUDIO_ALLOW_CHANNELS_CHANGE))) {
+-		av_log(NULL, AV_LOG_WARNING, "SDL_OpenAudio (%d channels, %d Hz): %s\n",
+-			   wanted_spec.channels, wanted_spec.freq, SDL_GetError());
+-		wanted_spec.channels = next_nb_channels[FFMIN(7, wanted_spec.channels)];
+-		if (!wanted_spec.channels) {
+-			wanted_spec.freq = next_sample_rates[next_sample_rate_idx--];
+-			wanted_spec.channels = wanted_nb_channels;
+-			if (!wanted_spec.freq) {
+-				av_log(NULL, AV_LOG_ERROR,
+-					   "No more combinations to try, audio open failed\n");
+-				return -1;
+-			}
+-		}
+-		av_channel_layout_default(wanted_channel_layout, wanted_spec.channels);
+-	}
+-	if (spec.format != AUDIO_S16SYS) {
+-		av_log(NULL, AV_LOG_ERROR,
+-			   "SDL advised audio format %d is not supported!\n", spec.format);
++	int rate, channels;
++	Uint16 format;
++	if (!Mix_QuerySpec(&rate, &format, &channels) || format != AUDIO_S16SYS)
+ 		return -1;
+-	}
+-	if (spec.channels != wanted_spec.channels) {
+-		av_channel_layout_uninit(wanted_channel_layout);
+-		av_channel_layout_default(wanted_channel_layout, spec.channels);
+-		if (wanted_channel_layout->order != AV_CHANNEL_ORDER_NATIVE) {
+-			av_log(NULL, AV_LOG_ERROR,
+-				   "SDL advised channel count %d is not supported!\n", spec.channels);
+-			return -1;
+-		}
+-	}
+-
++	av_channel_layout_default(&audio_hw_params->ch_layout, channels);
+ 	audio_hw_params->fmt = AV_SAMPLE_FMT_S16;
+-	audio_hw_params->freq = spec.freq;
+-	if (av_channel_layout_copy(&audio_hw_params->ch_layout, wanted_channel_layout) < 0)
+-		return -1;
++	audio_hw_params->freq = rate;
++
+ 	audio_hw_params->frame_size = av_samples_get_buffer_size(NULL, audio_hw_params->ch_layout.nb_channels, 1, audio_hw_params->fmt, 1);
+ 	audio_hw_params->bytes_per_sec = av_samples_get_buffer_size(NULL, audio_hw_params->ch_layout.nb_channels, audio_hw_params->freq, audio_hw_params->fmt, 1);
+ 	if (audio_hw_params->bytes_per_sec <= 0 || audio_hw_params->frame_size <= 0) {
+ 		av_log(NULL, AV_LOG_ERROR, "av_samples_get_buffer_size failed\n");
+ 		return -1;
+ 	}
+-	return spec.size;
++	return 256 * audio_hw_params->frame_size; // Mix_OpenAudio chunk size
+ }
+ 
+ /* open a given stream. Return 0 if OK */
+@@ -1625,7 +1575,7 @@ static int stream_component_open(VideoState *is, int stream_index)
+ 					goto fail;
+ 
+ 				/* prepare audio output */
+-				if ((ret = audio_open(is, &ch_layout, sample_rate, &is->audio_tgt)) < 0)
++				if ((ret = audio_open(&is->audio_tgt)) < 0)
+ 					goto fail;
+ 				is->audio_hw_buf_size = ret;
+ 				is->audio_src = is->audio_tgt;
+@@ -1649,7 +1599,7 @@ static int stream_component_open(VideoState *is, int stream_index)
+ 				}
+ 				if ((ret = decoder_start(&is->auddec, audio_thread, "audio_decoder", is)) < 0)
+ 					goto out;
+-				SDL_PauseAudioDevice(audio_dev, 0);
++				Mix_HookMusic(sdl_audio_callback, is);
+ 				break;
+ 			case AVMEDIA_TYPE_VIDEO:
+ 				is->video_stream = stream_index;
+@@ -2058,7 +2008,7 @@ AUI_ERRCODE aui_SDLMovie::Open(uint32 flags, aui_Surface *surface, RECT *rect)
+ AUI_ERRCODE aui_SDLMovie::Close()
+ {
+ #if defined(USE_SDL_FFMPEG)
+-	SDL_ShowCursor(SDL_ENABLE);
++	SDL_ShowCursor(SDL_DISABLE); // Game cursor is drawn by the renderer.
+ 	if (m_videoState)
+ 	{
+ 		Stop();
+diff --git a/ctp2_code/ui/aui_sdl/aui_sdlui.cpp b/ctp2_code/ui/aui_sdl/aui_sdlui.cpp
+index a5f25a6..d3683fc 100644
+--- a/ctp2_code/ui/aui_sdl/aui_sdlui.cpp
++++ b/ctp2_code/ui/aui_sdl/aui_sdlui.cpp
+@@ -189,6 +189,7 @@ AUI_ERRCODE aui_SDLUI::CreateNativeScreen( BOOL useExclusiveMode )
+ 	}
+ 
+ 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
++	SDL_ShowCursor(SDL_DISABLE);
+ 	SDL_RenderSetLogicalSize(m_SDLRenderer, m_width, m_height);
+ 	m_SDLTexture = SDL_CreateTexture(m_SDLRenderer, aui_SDLSurface::TransformSurfacePixelFormatToSDL(m_pixelFormat),
+ 		SDL_TEXTUREACCESS_STREAMING, m_width, m_height);
+@@ -216,6 +217,9 @@ AUI_ERRCODE aui_SDLUI::CreateNativeScreen( BOOL useExclusiveMode )
+ 
+ aui_SDLUI::~aui_SDLUI( void )
+ {
++	if (m_pointer) SDL_DestroyTexture(m_pointer);
++	m_pointer = nullptr;
++	m_pointerSource = nullptr;
+ 	DestroyMapLayer();
+ 	if (m_SDLTexture) {
+ 		SDL_DestroyTexture(m_SDLTexture);
+@@ -392,6 +396,13 @@ aui_MovieManager* aui_SDLUI::CreateMovieManager( void )
+ 	return new aui_SDLMovieManager(m_SDLRenderer, m_SDLTexture, windowWidth, windowHeight);
+ }
+ 
++void aui_SDLUI::PresentWithCursor()
++{
++	if (m_pointer)
++		SDL_RenderCopy(m_SDLRenderer, m_pointer, nullptr, &m_pointerRect);
++	SDL_RenderPresent(m_SDLRenderer);
++}
++
+ AUI_ERRCODE aui_SDLUI::SDLDrawScreen( void )
+ {
+ 	Assert(m_primary);
+@@ -403,7 +414,38 @@ AUI_ERRCODE aui_SDLUI::SDLDrawScreen( void )
+ 	// in case something drew past us.
+ 	static const Uint32 k_REFRESH_TICKS = 1000;
+ 	Uint32 now = SDL_GetTicks();
+-	if (!m_screenChanged && now - m_lastPresent < k_REFRESH_TICKS)
++	// Mouse events already use the logical coordinates of the game.
++	aui_Cursor *cursor = m_mouse ? m_mouse->GetCurrentCursor() : nullptr;
++	int x = m_mouse ? m_mouse->X() : 0;
++	int y = m_mouse ? m_mouse->Y() : 0;
++	bool moved = x != m_pointerX || y != m_pointerY || cursor != m_pointerSource;
++	if (cursor != m_pointerSource)
++	{
++		if (m_pointer) SDL_DestroyTexture(m_pointer);
++		m_pointer = nullptr;
++		m_pointerSource = cursor;
++		auto *surface = cursor ? dynamic_cast<aui_SDLSurface *>(cursor->TheSurface()) : nullptr;
++		if (surface)
++		{
++			m_pointer = SDL_CreateTextureFromSurface(m_SDLRenderer, surface->GetSDLSurface());
++			if (m_pointer)
++			{
++				SDL_SetTextureBlendMode(m_pointer, SDL_BLENDMODE_BLEND);
++				SDL_QueryTexture(m_pointer, nullptr, nullptr, &m_pointerRect.w, &m_pointerRect.h);
++			}
++			else fprintf(stderr, "Cursor texture failed: %s\n", SDL_GetError());
++		}
++	}
++	if (m_pointer && moved)
++	{
++		POINT hotspot;
++		cursor->GetHotspot(hotspot);
++		m_pointerRect.x = x - hotspot.x;
++		m_pointerRect.y = y - hotspot.y;
++	}
++	m_pointerX = x;
++	m_pointerY = y;
++	if (!moved && !m_screenChanged && now - m_lastPresent < k_REFRESH_TICKS)
+ 	{
+ 		return AUI_ERRCODE_OK;
+ 	}
+@@ -414,7 +456,7 @@ AUI_ERRCODE aui_SDLUI::SDLDrawScreen( void )
+ 
+ 	if (DrawMapLayer())
+ 	{
+-		SDL_RenderPresent(m_SDLRenderer);
++		PresentWithCursor();
+ 		return AUI_ERRCODE_OK;
+ 	}
+ 
+@@ -432,7 +474,7 @@ AUI_ERRCODE aui_SDLUI::SDLDrawScreen( void )
+ #if !defined(WIN32)
+ 	if (errcode < 0) std::cerr << "SDL error: " << SDL_GetError() << std::endl;
+ #endif
+-	SDL_RenderPresent(m_SDLRenderer);
++	PresentWithCursor();
+ 
+ 	if (errcode < 0)
+ 		return AUI_ERRCODE_SURFACEFAILURE;
+diff --git a/ctp2_code/ui/aui_sdl/aui_sdlui.h b/ctp2_code/ui/aui_sdl/aui_sdlui.h
+index a47fe48..96b03e8 100644
+--- a/ctp2_code/ui/aui_sdl/aui_sdlui.h
++++ b/ctp2_code/ui/aui_sdl/aui_sdlui.h
+@@ -1,3 +1,4 @@
++class aui_Cursor;
+ //----------------------------------------------------------------------------
+ //
+ // Project      : Call To Power 2
+@@ -91,6 +92,11 @@ class aui_SDLUI : public aui_UI, public aui_SDL
+ 
+ protected:
+ 	void DestroyMapLayer();
++	void PresentWithCursor();
++	SDL_Texture *m_pointer = nullptr;
++	aui_Cursor *m_pointerSource = nullptr;
++	SDL_Rect m_pointerRect = {};
++	int m_pointerX = -1, m_pointerY = -1;
+ 	bool DrawMapLayer();
+ 
+ 	SDL_Window *m_SDLWindow;

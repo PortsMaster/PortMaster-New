@@ -19,55 +19,36 @@ source $controlfolder/control.txt
 get_controls
 
 GAMEDIR=/$directory/ports/ctp2
-CONFDIR="$GAMEDIR/conf"
-BINARY=ctp2
+BINARY="ctp2.$DEVICE_ARCH"
+cd "$GAMEDIR"
 
+# Logging
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
-mkdir -p "$GAMEDIR/conf"
-
-export LD_LIBRARY_PATH="$GAMEDIR/libs.${DEVICE_ARCH}:$LD_LIBRARY_PATH"
+export LD_LIBRARY_PATH="$GAMEDIR/libs.$DEVICE_ARCH:$LD_LIBRARY_PATH"
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
-export TEXTINPUTINTERACTIVE="Y" 
+export TEXTINPUTINTERACTIVE=Y
 
-cd $GAMEDIR
-
-[ -d ctp2_program/ctp/music ] && cp -r ctp2_program/ctp/music "$GAMEDIR"
-
-ARCHIVE_FILE="data.tar.gz"
-
-# Check if the archive file exists
-if [[ -f "$ARCHIVE_FILE" ]]; then
-   pm_message "Extracting game data, this can take a few minutes..."
-   
-   # Extract the archive and check if the extraction was successful
-   if [ "$CFW_NAME" = "muOS" ]; then
-       if gunzip -c "$ARCHIVE_FILE" | tar xf -; then
-           pm_message "Extraction successful."
-           $ESUDO rm -f "$ARCHIVE_FILE"
-       else
-           pm_message "Error: Extraction failed."
-           sleep 5
-           exit 1
-       fi
-   else
-       if tar -xzf "$ARCHIVE_FILE"; then
-           pm_message "Extraction successful."
-           $ESUDO rm -f "$ARCHIVE_FILE"
-       else
-           pm_message "Error: Extraction failed."
-           sleep 5
-           exit 1
-       fi
-   fi
-elif [ ! -d 'ctp2_data/' ]; then
-   pm_message "Error: No data directory present and Archive file $ARCHIVE_FILE not found."
-   sleep 5
-   exit 1  # Exit the script if no data directory and no archive file
+if [[ ! -d ctp2_data || ! -d ctp2_program || ! -d Scenarios ]]; then
+    pm_message "Copy ctp2_data, ctp2_program and Scenarios into ports/ctp2 first."
+    sleep 5
+    exit 1
 fi
 
+if [[ -f data.tar.gz ]]; then
+    pm_message "Installing Call to Power II updates..."
+    if (set -o pipefail; gzip -dc data.tar.gz | tar -xof -); then
+        $ESUDO rm -f data.tar.gz
+    else
+        pm_message "Error: Extraction failed."
+        sleep 5
+        exit 1
+    fi
+fi
 
-$GPTOKEYB "$BINARY" -c ./$BINARY.gptk.$ANALOG_STICKS &
+[[ -d ctp2_program/ctp/music && ! -d music ]] && cp -r ctp2_program/ctp/music .
+$ESUDO chmod +x "$BINARY"
+$GPTOKEYB "$BINARY" -c "./ctp2.gptk.$ANALOG_STICKS" &
 pm_platform_helper "$GAMEDIR/$BINARY"
-./$BINARY
+"./$BINARY"
 pm_finish
