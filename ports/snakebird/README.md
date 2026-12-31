@@ -6,6 +6,8 @@ Source: https://store.steampowered.com/app/357300
 
 Thanks to [wild1walker](https://github.com/wild1walker/portmaster-unity) for portmaster-unity, which runs Unity's Android player on Linux handhelds.
 
+The port includes a small stand-in for Steam's library that reports Steam as not running, so achievements and other Steam features are unavailable. Its source is in [portmaster-unity](https://github.com/wild1walker/portmaster-unity).
+
 ### Game files
 
 You need the macOS version of the game from Steam.
