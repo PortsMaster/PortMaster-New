@@ -1,0 +1,32 @@
+# The catalog's CRCs follow the bundles the conversion changed (see pre_convert).
+cat="$D/StreamingAssets/aa/catalog.bin"; pairs=
+for f in "$D"/StreamingAssets/aa/*/*.bundle; do
+  [ -f "$f" ] || continue
+  old=$(awk -v n="${f##*/}" '{c=$1; sub(/^[^ ]+ /, "")} $0 == n {print c; exit}' "$W/crc.before")
+  new=$(pm bundle-crc "$f") || fail "Could not read ${f##*/} (see patchlog.txt)."; new=${new%% *}
+  [ -n "$old" ] && [ "$old" != "$new" ] && pairs="$pairs${pairs:+,}$old=$new"
+done
+# (a pair already applied by an interrupted run is skipped and named in the log)
+if [ -n "$pairs" ]; then pm catalog-crc-fix "$cat" "" "$pairs" || echo "note: not every CRC above was replaced"; fi
+# Speed (setup/SlotsSpeed.dll, our own add-on, packed by setup.env's MANAGED_FILES): Unity loads the assemblies
+# ScriptingAssemblies.json names and calls the methods in RuntimeInitializeOnLoads.json, so it gets a line in each.
+j="$D/ScriptingAssemblies.json"
+grep -q '"SlotsSpeed.dll"' "$j" || sed -i 's/\],"types":\[\([0-9,]*\)\]/,"SlotsSpeed.dll"],"types":[\1,16]/' "$j"
+grep -q '"SlotsSpeed.dll"' "$j" || fail "Could not add the speed add-on (ScriptingAssemblies.json)."
+j="$D/RuntimeInitializeOnLoads.json"
+grep -q '"SlotsSpeed"' "$j" || sed -i 's/\]}[[:space:]]*$/,{"assemblyName":"SlotsSpeed","nameSpace":"","className":"SlotsSpeedStart","methodName":"Run","loadTypes":0,"isUnityClass":false}]}/' "$j"
+grep -q '"SlotsSpeed"' "$j" || fail "Could not add the speed add-on (RuntimeInitializeOnLoads.json)."
+# Text (setup/SlotsText.dll, our own add-on): the same two lines, after the speed add-on's
+j="$D/ScriptingAssemblies.json"
+grep -q '"SlotsText.dll"' "$j" || sed -i 's/\],"types":\[\([0-9,]*\)\]/,"SlotsText.dll"],"types":[\1,16]/' "$j"
+grep -q '"SlotsText.dll"' "$j" || fail "Could not add the text add-on (ScriptingAssemblies.json)."
+j="$D/RuntimeInitializeOnLoads.json"
+grep -q '"SlotsText"' "$j" || sed -i 's/\]}[[:space:]]*$/,{"assemblyName":"SlotsText","nameSpace":"","className":"SlotsTextStart","methodName":"Run","loadTypes":0,"isUnityClass":false}]}/' "$j"
+grep -q '"SlotsText"' "$j" || fail "Could not add the text add-on (RuntimeInitializeOnLoads.json)."
+# Shaders (setup/shaderfix, our own tool): the lit shaders without the loop over point and spot lights. The game has none, and
+# the loop's 64 KB table is more than some GPUs take (Mali-G31: no slot machine). Reflections (off in this game) are not read either, and
+# see-through pixels stop before the lighting. The bloom makes one level of its chain itself (speed.txt leaves that level out).
+# Sizes stay; a second run changes nothing.
+chmod +x "$S/shaderfix" 2>/dev/null
+"$S/shaderfix" "$D"/*.assets || fail "Could not change the shaders (see patchlog.txt)."
+true
