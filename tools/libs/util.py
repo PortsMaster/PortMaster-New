@@ -597,7 +597,34 @@ def datetime_compare(time_a, time_b=None):
     return (time_b - time_a).total_seconds()
 
 
+## The parts of port.json that change the port's zip: a change to any of them rebuilds the port. Any other change
+## (title, desc, genres, porter, ...) only updates ports.json, without a rebuild (see build_release.py).
+PORT_BUILD_ATTRS = ('runtime', 'arch', 'reqs')
+
+
+def port_build_hash(port_info):
+    """
+    md5 of the parts of a port.json that change the port's zip: its name, items, items_opt and PORT_BUILD_ATTRS.
+    Give it port.json as port_info_load returns it, as build_release.py and update_manifest.py both do, so they
+    agree (port_info_load fills in and tidies runtime, reqs and arch).
+    """
+    if not isinstance(port_info, dict):
+        return ""
+
+    attr = port_info.get('attr') or {}
+    build_info = {
+        'name': name_cleaner(port_info.get('name') or ""),
+        'items': sorted(port_info.get('items') or []),
+        'items_opt': sorted(port_info.get('items_opt') or []),
+        'attr': {key: attr.get(key) for key in PORT_BUILD_ATTRS},
+        }
+
+    return hashlib.md5(json.dumps(build_info, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+
+
 __all__ = (
+    'PORT_BUILD_ATTRS',
+    'port_build_hash',
     'PORT_INFO_ROOT_ATTRS',
     'PORT_INFO_ATTR_ATTRS',
     'PORT_INFO_GENRES',
