@@ -1,0 +1,62 @@
+# port.toml: made with `pmu port new` (docs/porting.md in portmaster-unity); edit, then run
+# `port new crossyroad --data <game>` again to regenerate the port folder.
+# Any game version the setup can patch is accepted (hooks/any_version.sh lifts the exact-version
+# check); the Crashlytics fix finds its methods by name, not offset.
+
+[port]
+name = "crossyroad"
+title = "Crossy Road"
+route = "apk"
+porter = ["SLAYKIN6_TTV"]
+desc = "Hop across roads, rivers and train tracks in this endless arcade hopper: one wrong step and it is over. See how far you can get."
+inst = "Requires your own Android build of Crossy Road (com.yodo1.crossyroad) from Google Play. Install it on your Android phone, then get its APK either on the phone with AntiSplit M (install it from its GitHub at https://github.com/AbdurazaaqMohammed/AntiSplit-M, open it, tap Select from installed apps, choose Crossy Road and pick an output folder) or on a PC with adb (adb shell pm path com.yodo1.crossyroad lists the files, adb pull copies each one). Copy the APK, or base.apk and the split_config.*.apk files, into ports/crossyroad/gamedata. The first launch installs the game; nothing is downloaded."
+genres = ["arcade"]
+availability = "free"
+store = [{ name = "Google Play", gameurl = "https://play.google.com/store/apps/details?id=com.yodo1.crossyroad", developerurl = "https://www.hipsterwhale.com/" }]
+setup_time = "a few minutes, once"
+
+[game]
+data = "*.apk"
+build = "android"
+package = "com.yodo1.crossyroad"
+unity_versions = ["6000.3.29f1"]
+what = "the Android build of Crossy Road (com.yodo1.crossyroad): its APK, or the split APKs of an install (base.apk, split_config.*.apk)"
+developer = "Hipster Whale"
+publisher = "Yodo1"
+release_date = "2014-11-20"
+genre = "Arcade"
+description = "An endless arcade hopper: cross roads, rivers and train tracks one step at a time."
+
+[player]
+# the APK's players (port check reports them); the setup takes the 64-bit one
+abis = ["arm64-v8a"]
+backend = "il2cpp"
+
+[runtime]
+# no pointer mode: the game has full pad support (KlicktockInput); UA_UI_NAV keeps a button
+# selected in its touch-made menus so the pad can move between them
+UA_UI_NAV = "1"
+UA_PRESENT_THREAD = "1"
+UA_GL_REC = "auto"
+# Android 8.0. From 8.1 (API 27) FMOD picks AAudio, which ua_host does not provide, and the game
+# had no sound ("FMOD failed to initialize the output device"); at 26 it takes OpenSL ES, which
+# ua_host plays. (7.15.0 also crashed at 31+ on a null Build.SOC_MODEL.)
+UA_SDK_INT = "26"
+# the game's own audio settings ask FMOD for 24 kHz; Android's 48 kHz output made FMOD mix at 48
+# ("Forced to initialize FMOD to ... 48000, this may impact performance"): mix at the game's rate
+UA_AUDIO_RATE = "24000"
+# one Unity job worker on four small cores: the render and main threads keep their cores
+# (docs/performance.md: Hollow Knight, Unity 6, +4 - 8 % in its CPU-bound scenes)
+UA_UNITY_ARGS = "-job-worker-count 1"
+
+[runtime_lowmem]
+
+[files]
+hooks = { game = "hooks/any_version.sh", post_install = "hooks/crashlytics.sh" }
+# your own launcher (64-bit only); drop this line to take the template's instead
+own = ["Crossy Road.sh"]
+
+[build]
+commands = ["sh tools/il2cpp_stub/build.sh \"$BUILD\""]
+outputs = { "setup/files/il2cpp_stub" = "{build}/il2cpp_stub" }
+licenses = { "LICENSE.tinf.txt" = "tools/il2cpp_stub/LICENSE.tinf.txt" }
